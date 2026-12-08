@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>A2Z 피젯토이 3D 체험관</title>
+    <title>FIDGET</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231C1C20'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23FEFEFE'/%3E%3C/svg%3E">
     <!-- SUIT Variable Font -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css">
     <!-- Tailwind CSS -->
@@ -56,6 +57,23 @@
             color: var(--paper);
         }
 
+        .a2z-side-btn {
+            background-color: transparent;
+            color: var(--ink);
+            border-radius: 20px;
+            font-weight: 800;
+            transition: all 0.16s ease;
+        }
+
+        .a2z-side-btn:hover {
+            background-color: var(--g1);
+        }
+
+        .a2z-side-btn.active {
+            background-color: var(--ink);
+            color: var(--paper);
+        }
+
         #webgl-canvas {
             width: 100vw;
             height: 100vh;
@@ -73,9 +91,24 @@
     <!-- 3D WebGL Canvas -->
     <canvas id="webgl-canvas"></canvas>
 
+    <!-- 좌측 상단 로고타입 -->
+    <a href="#" onclick="resetViewAngle(event)" class="fixed top-6 left-6 z-30 text-xl md:text-2xl font-black tracking-tighter text-[#1C1C20] leading-none hover:opacity-70 transition-opacity">
+        FIDGET.
+    </a>
+
+    <!-- 좌측 사이드 카테고리 버튼 -->
+    <div class="fixed left-4 md:left-6 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5 pointer-events-auto">
+        <button id="side-group-tactile" onclick="switchCategoryGroup('tactile')" class="a2z-btn active px-4 py-2.5 text-xs md:text-sm shadow-sm text-left">
+            키캡 · 클리커
+        </button>
+        <button id="side-group-squish" onclick="switchCategoryGroup('squish')" class="a2z-btn px-4 py-2.5 text-xs md:text-sm shadow-sm text-left">
+            말랑이 · 왁뿌볼
+        </button>
+    </div>
+
     <!-- 상단 제어 바 -->
     <div class="absolute top-6 left-0 right-0 z-20 flex flex-col items-center gap-3.5 px-4 pointer-events-none">
-        <!-- 메인 4대 카테고리 탭 -->
+        <!-- 선택된 그룹의 메인 카테고리 탭 -->
         <div class="pointer-events-auto flex flex-wrap justify-center bg-[#FEFEFE] border-2 border-[#1C1C20] rounded-full p-1 gap-1 shadow-sm">
             <button id="tab-keycap" onclick="switchMainTab('keycap')" class="a2z-btn active px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
                 키캡
@@ -83,10 +116,10 @@
             <button id="tab-clicker" onclick="switchMainTab('clicker')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
                 클리커
             </button>
-            <button id="tab-mallang" onclick="switchMainTab('mallang')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-mallang" onclick="switchMainTab('mallang')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
                 말랑이
             </button>
-            <button id="tab-wax" onclick="switchMainTab('wax')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-wax" onclick="switchMainTab('wax')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
                 왁뿌볼
             </button>
         </div>
@@ -809,7 +842,9 @@
            2. THREE.JS 3D 씬 및 통합 상태 변수
            ========================================================================= */
         let scene, camera, renderer, currentMeshGroup;
+        let activeCategoryGroup = 'tactile';
         let activeMainTab = 'keycap';
+        let lastTabByGroup = { tactile: 'keycap', squish: 'mallang' };
         let currentClickerType = 'clover';
         let currentMallangType = 'butter';
 
@@ -2025,8 +2060,64 @@
         /* =========================================================================
            5. 상단 탭 및 서브 카테고리 제어
            ========================================================================= */
+        function resetViewAngle(e) {
+            if (e) e.preventDefault();
+            if (!currentMeshGroup) return;
+            if (activeMainTab === 'keycap') {
+                currentMeshGroup.rotation.set(0, -Math.PI / 8, 0);
+            } else if (activeMainTab === 'mallang' && currentMallangType === 'butter') {
+                currentMeshGroup.rotation.set(0.18, -0.42, 0);
+            } else if (activeMainTab === 'mallang' && currentMallangType === 'cheese') {
+                currentMeshGroup.rotation.set(0.22, -0.48, 0);
+            } else {
+                currentMeshGroup.rotation.set(0, 0, 0);
+            }
+            setCameraForMode(activeMainTab);
+        }
+
+        function switchCategoryGroup(group) {
+            activeCategoryGroup = group;
+
+            const btnTactile = document.getElementById('side-group-tactile');
+            const btnSquish = document.getElementById('side-group-squish');
+            if (btnTactile) btnTactile.classList.toggle('active', group === 'tactile');
+            if (btnSquish) btnSquish.classList.toggle('active', group === 'squish');
+
+            ['keycap', 'clicker'].forEach(t => {
+                const el = document.getElementById(`tab-${t}`);
+                if (el) el.classList.toggle('hidden', group !== 'tactile');
+            });
+            ['mallang', 'wax'].forEach(t => {
+                const el = document.getElementById(`tab-${t}`);
+                if (el) el.classList.toggle('hidden', group !== 'squish');
+            });
+
+            const targetTab = lastTabByGroup[group] || (group === 'tactile' ? 'keycap' : 'mallang');
+            switchMainTab(targetTab);
+        }
+
         function switchMainTab(mainTab) {
             activeMainTab = mainTab;
+            const targetGroup = (mainTab === 'keycap' || mainTab === 'clicker') ? 'tactile' : 'squish';
+            lastTabByGroup[targetGroup] = mainTab;
+
+            if (activeCategoryGroup !== targetGroup) {
+                activeCategoryGroup = targetGroup;
+                const btnTactile = document.getElementById('side-group-tactile');
+                const btnSquish = document.getElementById('side-group-squish');
+                if (btnTactile) btnTactile.classList.toggle('active', targetGroup === 'tactile');
+                if (btnSquish) btnSquish.classList.toggle('active', targetGroup === 'squish');
+
+                ['keycap', 'clicker'].forEach(t => {
+                    const el = document.getElementById(`tab-${t}`);
+                    if (el) el.classList.toggle('hidden', targetGroup !== 'tactile');
+                });
+                ['mallang', 'wax'].forEach(t => {
+                    const el = document.getElementById(`tab-${t}`);
+                    if (el) el.classList.toggle('hidden', targetGroup !== 'squish');
+                });
+            }
+
             if (scene) scene.background.setHex(0xfefeef);
 
             const tabs = ['keycap', 'clicker', 'mallang', 'wax'];
@@ -2108,7 +2199,7 @@
 
         window.onload = function() {
             init3D();
-            switchMainTab('keycap');
+            switchCategoryGroup('tactile');
         };
     </script>
 </body>
