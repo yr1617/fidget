@@ -885,7 +885,7 @@
             const canvas = document.getElementById('webgl-canvas');
 
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(0xfefeef);
+            scene.background = new THREE.Color(0xf3f4ee);
 
             camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
             camera.position.set(2.4, 3.2, 4.2);
@@ -2118,7 +2118,7 @@
                 });
             }
 
-            if (scene) scene.background.setHex(0xfefeef);
+            if (scene) scene.background.setHex(0xf3f4ee);
 
             const tabs = ['keycap', 'clicker', 'mallang', 'wax'];
             tabs.forEach(t => {
@@ -2171,7 +2171,7 @@
         function selectMallang(type) {
             currentMallangType = type;
             if (scene) {
-                scene.background.setHex(type === 'cheese' ? 0xf3f4ee : 0xfefeef);
+                scene.background.setHex(0xf3f4ee);
             }
 
             ['butter', 'watermelon', 'cheese'].forEach(t => {
