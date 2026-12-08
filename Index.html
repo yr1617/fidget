@@ -264,20 +264,39 @@
                 return this.decodePromises[mode];
             }
 
-            // 실제 음원 파형에서 조용한 틈 뒤에 주무르기/파쇄가 시작되는 자연스러운 어택 지점(Onset)과 유효 길이 추출
+            // 실제 음원 파형에서 저역 공기방울 파열음을 배제하고 맑고 자연스러운 어택 지점(Onset)만 추출
             analyzeBufferEvents(mode, decoded) {
                 const ch = decoded.getChannelData(0);
                 const sr = decoded.sampleRate;
                 const hop = Math.max(1, Math.floor(sr * 0.02)); // 20ms 프레임
+                const alphaLow = Math.min(0.95, (2 * Math.PI * 380) / (sr + 2 * Math.PI * 380));
                 const frames = [];
+
+                let lpState = 0;
+                let prevSample = 0;
 
                 for (let i = 0; i + hop < ch.length; i += hop) {
                     let sumSq = 0;
+                    let lowSq = 0;
+                    let highSq = 0;
+
                     for (let j = 0; j < hop; j++) {
                         const s = ch[i + j];
+                        lpState += alphaLow * (s - lpState);
+                        const hpSample = s - prevSample;
+                        prevSample = s;
+
                         sumSq += s * s;
+                        lowSq += lpState * lpState;
+                        highSq += hpSample * hpSample;
                     }
-                    frames.push({ time: i / sr, rms: Math.sqrt(sumSq / hop) });
+
+                    frames.push({
+                        time: i / sr,
+                        rms: Math.sqrt(sumSq / hop),
+                        lowRms: Math.sqrt(lowSq / hop),
+                        highRms: Math.sqrt(highSq / hop)
+                    });
                 }
 
                 if (frames.length === 0) {
@@ -302,60 +321,95 @@
                 const minTime = decoded.duration > 1.5 ? 0.15 : 0.0;
                 const maxTime = Math.max(minTime + 0.1, decoded.duration - minDurSec - 0.05);
 
-                const segments = [];
+                const candidates = [];
 
                 for (let i = 3; i + checkFrames < frames.length; i++) {
                     const t = frames[i].time;
                     if (t < minTime) continue;
                     if (t > maxTime) break;
 
-                    // 직전 60ms 평균 에너지가 낮고, 현재 지점에서 소리가 시작되는 어택 감지
                     const prevAvg = (frames[i - 3].rms + frames[i - 2].rms + frames[i - 1].rms) / 3;
                     const currRms = frames[i].rms;
 
                     if (prevAvg <= lowThresh && currRms >= highThresh) {
                         let sustainSum = 0;
+                        let lowSum = 0;
+                        let highSum = 0;
+                        let peakLow = 0;
                         let activeFrames = 0;
+                        let countFrames = 0;
                         let endFrame = i + checkFrames;
 
                         for (let k = 0; k < maxSearchFrames && (i + k) < frames.length; k++) {
-                            const r = frames[i + k].rms;
+                            const f = frames[i + k];
                             if (k < checkFrames) {
-                                sustainSum += r;
-                                if (r >= lowThresh * 1.1) activeFrames++;
-                            } else if (r > lowThresh * 1.25) {
+                                sustainSum += f.rms;
+                                if (f.rms >= lowThresh * 1.1) activeFrames++;
+                            } else if (f.rms > lowThresh * 1.25) {
                                 endFrame = i + k + 1;
                             } else {
                                 break;
                             }
+                            lowSum += f.lowRms;
+                            highSum += f.highRms;
+                            if (f.lowRms > peakLow) peakLow = f.lowRms;
+                            countFrames++;
                         }
 
                         const avgSustain = sustainSum / checkFrames;
                         const activeRatio = activeFrames / checkFrames;
+                        const avgLow = lowSum / Math.max(1, countFrames);
+                        const avgHigh = highSum / Math.max(1, countFrames);
+                        const brightRatio = avgHigh / (avgLow + 0.002);
 
-                        if (activeRatio >= 0.45 && avgSustain >= highThresh * 0.7) {
+                        // 치즈 모드: 저역 공기방울 파열(방귀 유사 저주파 돌출) 구간 배제
+                        const isAirPop = mode === 'cheese' && (avgLow > avgHigh * 1.55 || peakLow > avgLow * 2.25);
+
+                        if (!isAirPop && activeRatio >= 0.45 && avgSustain >= highThresh * 0.7) {
                             const startAt = Math.max(0, t - 0.02);
                             const rawDur = (endFrame - i) * 0.02 + 0.04;
                             const duration = Math.min(maxDurSec, Math.max(minDurSec, rawDur));
+                            const score = mode === 'cheese'
+                                ? avgSustain * (0.4 + Math.min(brightRatio, 3.0))
+                                : avgSustain;
 
-                            if (segments.every(s => Math.abs(s.time - startAt) >= minGapSec)) {
-                                segments.push({ time: startAt, duration, rms: avgSustain });
-                            }
+                            candidates.push({ time: startAt, duration, rms: avgSustain, score });
                         }
                     }
                 }
 
-                // 어택 감지 개수가 적을 경우 슬라이딩 윈도우 상위 밀도 구간으로 보완
+                // 점착 질감 점수가 높은 순서대로 간격을 유지하며 선별
+                candidates.sort((a, b) => b.score - a.score);
+                const segments = [];
+                for (const cand of candidates) {
+                    if (segments.every(s => Math.abs(s.time - cand.time) >= minGapSec)) {
+                        segments.push(cand);
+                        if (segments.length >= 8) break;
+                    }
+                }
+
+                // 선별 개수가 적을 경우 맑은 점착 질감 점수 기준 슬라이딩 윈도우로 보완
                 if (segments.length < 4) {
                     const fallback = [];
                     for (let i = 0; i + checkFrames < frames.length; i += 4) {
                         const t = frames[i].time;
                         if (t < minTime || t > maxTime) continue;
                         let sum = 0;
-                        for (let k = 0; k < checkFrames; k++) sum += frames[i + k].rms;
-                        fallback.push({ time: t, duration: (minDurSec + maxDurSec) * 0.5, rms: sum / checkFrames });
+                        let lowSum = 0;
+                        let highSum = 0;
+                        for (let k = 0; k < checkFrames; k++) {
+                            sum += frames[i + k].rms;
+                            lowSum += frames[i + k].lowRms;
+                            highSum += frames[i + k].highRms;
+                        }
+                        const avgRms = sum / checkFrames;
+                        const brightRatio = highSum / (lowSum + 0.002 * checkFrames);
+                        const score = mode === 'cheese'
+                            ? avgRms * (0.3 + Math.min(brightRatio, 3.0))
+                            : avgRms;
+                        fallback.push({ time: t, duration: (minDurSec + maxDurSec) * 0.5, rms: avgRms, score });
                     }
-                    fallback.sort((a, b) => b.rms - a.rms);
+                    fallback.sort((a, b) => b.score - a.score);
                     for (const item of fallback) {
                         if (segments.every(s => Math.abs(s.time - item.time) >= minGapSec)) {
                             segments.push(item);
@@ -449,7 +503,16 @@
                 gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
                 src.connect(gain);
-                gain.connect(this.getOutput());
+                if (mode === 'cheese') {
+                    const cheeseFilter = this.ctx.createBiquadFilter();
+                    cheeseFilter.type = 'highpass';
+                    cheeseFilter.frequency.setValueAtTime(340, now);
+                    cheeseFilter.Q.setValueAtTime(0.7, now);
+                    gain.connect(cheeseFilter);
+                    cheeseFilter.connect(this.getOutput());
+                } else {
+                    gain.connect(this.getOutput());
+                }
 
                 const voice = { src, gain, startTime: now };
                 this.activeVoices.add(voice);
