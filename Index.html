@@ -143,6 +143,7 @@
         class FidgetAudioEngine {
             constructor() {
                 this.ctx = null;
+                this.humFilter = null;
                 this.compressor = null;
                 this.masterGain = null;
                 this.enabled = true;
@@ -153,9 +154,9 @@
                 this.audioBuffers = { butter: null, cheese: null };
                 this.preloadPromises = { butter: null, cheese: null };
                 this.decodePromises = { butter: null, cheese: null };
-                this.eventOffsets = { butter: [], cheese: [] };
+                this.eventSegments = { butter: [], cheese: [] };
                 this.eventDeck = { butter: [], cheese: [] };
-                this.gainBoost = { butter: 1.0, cheese: 2.0 };
+                this.gainBoost = { butter: 1.0, cheese: 1.0 };
                 this.activeVoices = new Set();
                 this.hasStretched = false;
                 this.dragAccum = 0;
@@ -177,16 +178,23 @@
                     const AudioCtx = window.AudioContext || window.webkitAudioContext;
                     this.ctx = new AudioCtx();
 
+                    // 저역 웅웅거림(165Hz 이하 룸 험/진동 노이즈) 완벽 차단 필터
+                    this.humFilter = this.ctx.createBiquadFilter();
+                    this.humFilter.type = 'highpass';
+                    this.humFilter.frequency.setValueAtTime(165, this.ctx.currentTime);
+                    this.humFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+
                     this.compressor = this.ctx.createDynamicsCompressor();
-                    this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
-                    this.compressor.knee.setValueAtTime(14, this.ctx.currentTime);
-                    this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
-                    this.compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
-                    this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+                    this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+                    this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+                    this.compressor.ratio.setValueAtTime(3.5, this.ctx.currentTime);
+                    this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+                    this.compressor.release.setValueAtTime(0.1, this.ctx.currentTime);
 
                     this.masterGain = this.ctx.createGain();
                     this.masterGain.gain.setValueAtTime(0.95, this.ctx.currentTime);
 
+                    this.humFilter.connect(this.compressor);
                     this.compressor.connect(this.masterGain);
                     this.masterGain.connect(this.ctx.destination);
                 }
@@ -197,13 +205,13 @@
 
             getOutput() {
                 this.init();
-                return this.compressor || this.ctx.destination;
+                return this.humFilter || this.compressor || this.ctx.destination;
             }
 
             preloadAudioFiles() {
                 const fileCandidates = {
                     butter: ['./soundsbutter.mp3', 'soundsbutter.mp3', './sounds/butter.mp3'],
-                    cheese: ['./soundscheese.wav', 'soundscheese.wav', './sounds/cheese.wav']
+                    cheese: ['./soundscheese.flac', 'soundscheese.flac', './sounds/cheese.flac', './soundscheese.wav', 'soundscheese.wav']
                 };
 
                 ['butter', 'cheese'].forEach((mode) => {
@@ -242,10 +250,9 @@
                         }
                         if (!raw) return null;
 
-                        const cloned = raw.slice(0);
-                        const decoded = await this.ctx.decodeAudioData(cloned);
-                        this.audioBuffers[mode] = decoded;
+                        const decoded = await this.ctx.decodeAudioData(raw.slice(0));
                         this.analyzeBufferEvents(mode, decoded);
+                        this.audioBuffers[mode] = decoded;
                         return decoded;
                     } catch (e) {
                         return null;
@@ -257,11 +264,11 @@
                 return this.decodePromises[mode];
             }
 
-            // 실제 음원 파형에서 조용한 틈 뒤에 주무르기/파쇄가 시작되는 자연스러운 어택 지점(Onset) 추출
+            // 실제 음원 파형에서 조용한 틈 뒤에 주무르기/파쇄가 시작되는 자연스러운 어택 지점(Onset)과 유효 길이 추출
             analyzeBufferEvents(mode, decoded) {
                 const ch = decoded.getChannelData(0);
                 const sr = decoded.sampleRate;
-                const hop = Math.max(1, Math.floor(sr * 0.025)); // 25ms 프레임
+                const hop = Math.max(1, Math.floor(sr * 0.02)); // 20ms 프레임
                 const frames = [];
 
                 for (let i = 0; i + hop < ch.length; i += hop) {
@@ -274,93 +281,109 @@
                 }
 
                 if (frames.length === 0) {
-                    this.eventOffsets[mode] = [0];
+                    this.eventSegments[mode] = [{ time: 0, duration: 0.5, rms: 0.1 }];
                     this.eventDeck[mode] = [];
                     return;
                 }
 
                 const sortedRms = frames.map(f => f.rms).sort((a, b) => a - b);
-                const noiseFloor = sortedRms[Math.floor(sortedRms.length * 0.22)] || 0.004;
+                const noiseFloor = sortedRms[Math.floor(sortedRms.length * 0.25)] || 0.003;
                 const peakRef = Math.max(0.02, sortedRms[Math.floor(sortedRms.length * 0.90)] || 0.06);
 
-                const lowThresh = noiseFloor + (peakRef - noiseFloor) * 0.22;
-                const highThresh = noiseFloor + (peakRef - noiseFloor) * 0.36;
+                const lowThresh = noiseFloor + (peakRef - noiseFloor) * 0.18;
+                const highThresh = noiseFloor + (peakRef - noiseFloor) * 0.34;
 
-                const gestureFrames = Math.max(8, Math.floor(0.65 / 0.025));
-                const minTime = decoded.duration > 2.0 ? 0.35 : 0.0;
-                const maxTime = Math.max(minTime + 0.1, decoded.duration - 0.72);
+                const minDurSec = mode === 'cheese' ? 0.34 : 0.55;
+                const maxDurSec = mode === 'cheese' ? 0.58 : 0.76;
+                const checkFrames = Math.max(6, Math.floor(minDurSec / 0.02));
+                const maxSearchFrames = Math.max(checkFrames + 2, Math.floor(maxDurSec / 0.02));
+                const minGapSec = mode === 'cheese' ? 0.45 : 0.65;
 
-                const onsets = [];
+                const minTime = decoded.duration > 1.5 ? 0.15 : 0.0;
+                const maxTime = Math.max(minTime + 0.1, decoded.duration - minDurSec - 0.05);
 
-                for (let i = 3; i + gestureFrames < frames.length; i++) {
+                const segments = [];
+
+                for (let i = 3; i + checkFrames < frames.length; i++) {
                     const t = frames[i].time;
                     if (t < minTime) continue;
                     if (t > maxTime) break;
 
-                    // 직전 75ms 평균 에너지가 낮고, 현재 지점에서 주무르기/파쇄 에너지가 올라오는 어택 감지
+                    // 직전 60ms 평균 에너지가 낮고, 현재 지점에서 소리가 시작되는 어택 감지
                     const prevAvg = (frames[i - 3].rms + frames[i - 2].rms + frames[i - 1].rms) / 3;
                     const currRms = frames[i].rms;
 
                     if (prevAvg <= lowThresh && currRms >= highThresh) {
                         let sustainSum = 0;
                         let activeFrames = 0;
-                        for (let k = 0; k < gestureFrames; k++) {
-                            const r = frames[i + k].rms;
-                            sustainSum += r;
-                            if (r >= lowThresh * 1.15) activeFrames++;
-                        }
-                        const avgSustain = sustainSum / gestureFrames;
-                        const activeRatio = activeFrames / gestureFrames;
+                        let endFrame = i + checkFrames;
 
-                        // 단발성 노이즈가 아니라 0.65초 동안 실제 질감이 이어지는 구간만 채택
-                        if (activeRatio >= 0.48 && avgSustain >= highThresh * 0.75) {
-                            const startAt = Math.max(0, t - 0.025);
-                            if (onsets.every(o => Math.abs(o.time - startAt) >= 0.65)) {
-                                onsets.push({ time: startAt, rms: avgSustain });
+                        for (let k = 0; k < maxSearchFrames && (i + k) < frames.length; k++) {
+                            const r = frames[i + k].rms;
+                            if (k < checkFrames) {
+                                sustainSum += r;
+                                if (r >= lowThresh * 1.1) activeFrames++;
+                            } else if (r > lowThresh * 1.25) {
+                                endFrame = i + k + 1;
+                            } else {
+                                break;
+                            }
+                        }
+
+                        const avgSustain = sustainSum / checkFrames;
+                        const activeRatio = activeFrames / checkFrames;
+
+                        if (activeRatio >= 0.45 && avgSustain >= highThresh * 0.7) {
+                            const startAt = Math.max(0, t - 0.02);
+                            const rawDur = (endFrame - i) * 0.02 + 0.04;
+                            const duration = Math.min(maxDurSec, Math.max(minDurSec, rawDur));
+
+                            if (segments.every(s => Math.abs(s.time - startAt) >= minGapSec)) {
+                                segments.push({ time: startAt, duration, rms: avgSustain });
                             }
                         }
                     }
                 }
 
-                // 어택 감지 개수가 적을 경우 0.70초 슬라이딩 윈도우 상위 밀도 구간으로 보완
-                if (onsets.length < 4) {
+                // 어택 감지 개수가 적을 경우 슬라이딩 윈도우 상위 밀도 구간으로 보완
+                if (segments.length < 4) {
                     const fallback = [];
-                    for (let i = 0; i + gestureFrames < frames.length; i += 4) {
+                    for (let i = 0; i + checkFrames < frames.length; i += 4) {
                         const t = frames[i].time;
                         if (t < minTime || t > maxTime) continue;
                         let sum = 0;
-                        for (let k = 0; k < gestureFrames; k++) sum += frames[i + k].rms;
-                        fallback.push({ time: t, rms: sum / gestureFrames });
+                        for (let k = 0; k < checkFrames; k++) sum += frames[i + k].rms;
+                        fallback.push({ time: t, duration: (minDurSec + maxDurSec) * 0.5, rms: sum / checkFrames });
                     }
                     fallback.sort((a, b) => b.rms - a.rms);
                     for (const item of fallback) {
-                        if (onsets.every(o => Math.abs(o.time - item.time) >= 0.65)) {
-                            onsets.push(item);
-                            if (onsets.length >= 6) break;
+                        if (segments.every(s => Math.abs(s.time - item.time) >= minGapSec)) {
+                            segments.push(item);
+                            if (segments.length >= 8) break;
                         }
                     }
                 }
 
-                if (onsets.length > 0) {
-                    this.eventOffsets[mode] = onsets.map(o => o.time);
-                    const meanRms = onsets.reduce((acc, o) => acc + o.rms, 0) / onsets.length;
-                    const targetRms = 0.22;
+                if (segments.length > 0) {
+                    this.eventSegments[mode] = segments;
+                    const meanRms = segments.reduce((acc, s) => acc + s.rms, 0) / segments.length;
+                    const targetRms = mode === 'cheese' ? 0.18 : 0.22;
                     const boost = targetRms / Math.max(meanRms, 0.015);
-                    this.gainBoost[mode] = Math.min(Math.max(boost, 0.9), 3.4);
+                    this.gainBoost[mode] = Math.min(Math.max(boost, 0.65), 2.4);
                 } else {
-                    this.eventOffsets[mode] = [Math.min(0.5, decoded.duration * 0.25)];
-                    this.gainBoost[mode] = mode === 'cheese' ? 2.2 : 1.1;
+                    this.eventSegments[mode] = [{ time: Math.min(0.3, decoded.duration * 0.2), duration: 0.5, rms: 0.15 }];
+                    this.gainBoost[mode] = 1.0;
                 }
 
                 this.eventDeck[mode] = [];
             }
 
-            nextEventOffset(mode) {
-                const offsets = this.eventOffsets[mode];
-                if (!offsets || offsets.length === 0) return 0;
+            nextEventSegment(mode) {
+                const segments = this.eventSegments[mode];
+                if (!segments || segments.length === 0) return { time: 0, duration: 0.5, rms: 0.15 };
 
                 if (!this.eventDeck[mode] || this.eventDeck[mode].length === 0) {
-                    const indices = offsets.map((_, idx) => idx);
+                    const indices = segments.map((_, idx) => idx);
                     for (let i = indices.length - 1; i > 0; i--) {
                         const j = Math.floor(Math.random() * (i + 1));
                         [indices[i], indices[j]] = [indices[j], indices[i]];
@@ -369,10 +392,10 @@
                 }
 
                 const nextIdx = this.eventDeck[mode].pop();
-                return offsets[nextIdx] || 0;
+                return segments[nextIdx] || segments[0];
             }
 
-            fadeOutVoice(voice, fadeSec = 0.09) {
+            fadeOutVoice(voice, fadeSec = 0.08) {
                 if (!voice || !this.ctx) return;
                 const now = this.ctx.currentTime;
                 try {
@@ -394,22 +417,24 @@
                 this.activeVoices.clear();
             }
 
-            async triggerTactileSlice(mode, intensity = 0.9, durationSec = 0.72, pitchRate = 1.0) {
+            async triggerTactileSlice(mode, intensity = 0.9, maxDurationSec = null, pitchRate = 1.0) {
                 if (!this.enabled) return;
                 const buffer = await this.ensureBufferReady(mode);
                 if (!buffer || !this.enabled) return;
 
                 const now = this.ctx.currentTime;
-                const offset = this.nextEventOffset(mode);
-                const maxPlayable = Math.max(0.24, buffer.duration - offset);
-                const dur = Math.min(durationSec, maxPlayable);
-                const attack = Math.min(0.032, dur * 0.1);
-                const release = Math.min(0.18, dur * 0.32);
-                const peakGain = Math.min(intensity * this.gainBoost[mode], 2.9);
+                const seg = this.nextEventSegment(mode);
+                const offset = seg.time;
+                const baseDur = maxDurationSec !== null ? Math.min(maxDurationSec, seg.duration) : seg.duration;
+                const maxPlayable = Math.max(0.22, buffer.duration - offset);
+                const dur = Math.min(baseDur, maxPlayable);
+                const attack = Math.min(0.025, dur * 0.09);
+                const release = Math.min(0.12, dur * 0.28);
+                const peakGain = Math.min(intensity * this.gainBoost[mode], 2.4);
 
                 // 이전 재생 중인 제스처가 있다면 부드럽게 크로스페이드
                 for (const prev of Array.from(this.activeVoices)) {
-                    this.fadeOutVoice(prev, 0.075);
+                    this.fadeOutVoice(prev, 0.065);
                 }
 
                 const src = this.ctx.createBufferSource();
@@ -445,7 +470,7 @@
                 this.dragAccum = 0;
                 this.lastTriggerTime = this.ctx.currentTime;
                 const rate = 0.97 + Math.random() * 0.06;
-                this.triggerTactileSlice(mode, 0.95, 0.72, rate);
+                this.triggerTactileSlice(mode, 0.95, null, rate);
             }
 
             // 손가락을 움직여 주무를 때만 자연스럽게 이어지고, 손을 멈추면 즉시 감쇠 정지
@@ -459,21 +484,21 @@
                 if (this.idleStopTimer) clearTimeout(this.idleStopTimer);
                 this.idleStopTimer = setTimeout(() => {
                     for (const voice of Array.from(this.activeVoices)) {
-                        this.fadeOutVoice(voice, 0.11);
+                        this.fadeOutVoice(voice, 0.1);
                     }
                 }, 190);
 
                 const now = this.ctx.currentTime;
                 const elapsed = now - this.lastTriggerTime;
-                const minInterval = mode === 'butter' ? 0.52 : 0.56;
+                const minInterval = mode === 'butter' ? 0.52 : 0.42;
 
-                if (this.dragAccum >= 0.85 && elapsed >= minInterval) {
+                if (this.dragAccum >= 0.8 && elapsed >= minInterval) {
                     this.dragAccum = 0;
                     this.lastTriggerTime = now;
                     const norm = Math.min(speed, 1.2);
                     const intensity = 0.78 + norm * 0.24;
                     const rate = 0.96 + Math.random() * 0.08;
-                    this.triggerTactileSlice(mode, intensity, 0.74, rate);
+                    this.triggerTactileSlice(mode, intensity, null, rate);
                 }
             }
 
@@ -489,12 +514,12 @@
                 if (!this.enabled || !this.ctx) return;
 
                 const now = this.ctx.currentTime;
-                if (wasStretched && (now - this.lastTriggerTime) >= 0.22) {
+                if (wasStretched && (now - this.lastTriggerTime) >= 0.2) {
                     this.lastTriggerTime = now;
-                    this.triggerTactileSlice(mode, 0.56, 0.34, 1.04);
+                    this.triggerTactileSlice(mode, 0.56, 0.32, 1.04);
                 } else {
                     for (const voice of Array.from(this.activeVoices)) {
-                        this.fadeOutVoice(voice, 0.1);
+                        this.fadeOutVoice(voice, 0.09);
                     }
                 }
             }
