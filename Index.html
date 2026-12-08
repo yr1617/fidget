@@ -1,0 +1,1904 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>A2Z 피젯토이 3D 체험관</title>
+    <!-- SUIT Variable Font -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root {
+            --ink: #1C1C20;
+            --paper: #FEFEFE;
+            --g1: #E1E5EA;
+            --blue: #1C94F5;
+            --r-pill: 38px;
+        }
+
+        * {
+            font-family: 'SUIT Variable', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body {
+            background-color: var(--paper);
+            color: var(--ink);
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .a2z-btn {
+            background-color: var(--paper);
+            color: var(--ink);
+            border: 2px solid var(--ink);
+            border-radius: var(--r-pill);
+            font-weight: 800;
+            transition: all 0.15s ease;
+        }
+
+        .a2z-btn:hover {
+            background-color: var(--g1);
+        }
+
+        .a2z-btn.active {
+            background-color: var(--ink);
+            color: var(--paper);
+        }
+
+        #webgl-canvas {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            cursor: grab;
+        }
+
+        #webgl-canvas:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- 3D WebGL Canvas -->
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- 상단 제어 바 -->
+    <div class="absolute top-6 left-0 right-0 z-20 flex flex-col items-center gap-3.5 px-4 pointer-events-none">
+        <!-- 메인 4대 카테고리 탭 -->
+        <div class="pointer-events-auto flex flex-wrap justify-center bg-[#FEFEFE] border-2 border-[#1C1C20] rounded-full p-1 gap-1 shadow-sm">
+            <button id="tab-keycap" onclick="switchMainTab('keycap')" class="a2z-btn active px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+                키캡
+            </button>
+            <button id="tab-clicker" onclick="switchMainTab('clicker')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+                클리커
+            </button>
+            <button id="tab-mallang" onclick="switchMainTab('mallang')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+                말랑이
+            </button>
+            <button id="tab-wax" onclick="switchMainTab('wax')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+                왁뿌볼
+            </button>
+        </div>
+
+        <!-- 서브 탭 1: 클리커 선택 -->
+        <div id="clicker-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-2">
+            <button onclick="selectClicker('clover')" id="btn-clover" class="a2z-btn active px-4 py-1.5 text-xs md:text-sm">
+                네잎클로버
+            </button>
+            <button onclick="selectClicker('omurice')" id="btn-omurice" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+                오므라이스
+            </button>
+            <button onclick="selectClicker('dumpling')" id="btn-dumpling" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+                왕만두
+            </button>
+        </div>
+
+        <!-- 서브 탭 2: 말랑이 선택 -->
+        <div id="mallang-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-2">
+            <button onclick="selectMallang('butter')" id="btn-butter" class="a2z-btn active px-4 py-1.5 text-xs md:text-sm">
+                버터바 크런치
+            </button>
+            <button onclick="selectMallang('watermelon')" id="btn-watermelon" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+                수박 샤베트
+            </button>
+            <button onclick="selectMallang('cheese')" id="btn-cheese" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+                치즈 말랑이
+            </button>
+        </div>
+
+        <!-- 서브 UI 3: 왁뿌볼 크랙 게이지 -->
+        <div id="wax-bar-container" class="hidden pointer-events-none flex flex-col items-center gap-1.5">
+            <div class="w-40 md:w-48 h-2.5 bg-[#FEFEFE] border-2 border-[#1C1C20] rounded-full overflow-hidden p-0.5 shadow-sm">
+                <div id="crack-bar" class="h-full bg-[#1C1C20] rounded-full transition-all duration-200" style="width: 0%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 하단 우측 기능 버튼 -->
+    <div class="fixed bottom-6 right-6 z-20 flex items-center gap-2.5">
+        <button id="btn-reset" onclick="rewrapWax()" class="hidden a2z-btn px-4 h-12 flex items-center justify-center gap-2 text-xs md:text-sm shadow-sm" title="왁스 다시 입히기">
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>다시 입히기</span>
+        </button>
+        <button onclick="toggleSound()" class="a2z-btn w-12 h-12 flex items-center justify-center shadow-sm" title="사운드 켜기/끄기">
+            <i id="sound-icon" class="fa-solid fa-volume-high text-lg"></i>
+        </button>
+    </div>
+
+    <script>
+        /* =========================================================================
+           1. A2Z 통합 물리 오디오 엔진 (Web Audio API)
+           ========================================================================= */
+        class FidgetAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.compressor = null;
+                this.masterGain = null;
+                this.enabled = true;
+                this.lastSoundTime = 0;
+
+                // GitHub 배포용 실제 음원 버퍼 및 구간 재생 상태
+                this.rawArrayBuffers = { butter: null, cheese: null };
+                this.audioBuffers = { butter: null, cheese: null };
+                this.activeRanges = {
+                    butter: { start: 0, end: 0 },
+                    cheese: { start: 0, end: 0 }
+                };
+                this.playheadOffset = { butter: 0, cheese: 0 };
+                this.currentSource = null;
+                this.currentGain = null;
+                this.activeMode = null;
+                this.hasStretched = false;
+
+                // 수박 샤베트 노드
+                this.isSorbetRunning = false;
+                this.sorbetSource = null;
+                this.sorbetFilter = null;
+                this.sorbetGain = null;
+
+                // 페이지 로드 시 음원 파일 백그라운드 프리로드
+                this.preloadAudioFiles();
+            }
+
+            async preloadAudioFiles() {
+                const candidates = {
+                    butter: [
+                        './sounds/butter.mp3',
+                        './sounds/미니 버터바 크런치 슬랑이🧈.mp3',
+                        './미니 버터바 크런치 슬랑이🧈.mp3',
+                        './butter.mp3'
+                    ],
+                    cheese: [
+                        './sounds/cheese.wav',
+                        './sounds/cheese.mp3',
+                        './sounds/77251__iggy1345__stirring-pasta_batch1_bip.wav',
+                        './77251__iggy1345__stirring-pasta_batch1_bip.wav',
+                        './cheese.wav'
+                    ]
+                };
+
+                for (const mode of ['butter', 'cheese']) {
+                    for (const path of candidates[mode]) {
+                        try {
+                            const res = await fetch(encodeURI(path));
+                            if (res.ok) {
+                                this.rawArrayBuffers[mode] = await res.arrayBuffer();
+                                if (this.ctx) {
+                                    await this.decodeModeBuffer(mode);
+                                }
+                                break;
+                            }
+                        } catch (e) {
+                            // 다음 후보 경로 탐색
+                        }
+                    }
+                }
+            }
+
+            async decodeModeBuffer(mode) {
+                if (!this.ctx || !this.rawArrayBuffers[mode] || this.audioBuffers[mode]) return;
+                try {
+                    // slice(0)으로 원본 ArrayBuffer 보존 후 디코딩
+                    const decoded = await this.ctx.decodeAudioData(this.rawArrayBuffers[mode].slice(0));
+                    this.audioBuffers[mode] = decoded;
+
+                    // 앞뒤 무음 구간을 자동 감지해 실제 소리가 있는 유효 구간만 추출
+                    const ch = decoded.getChannelData(0);
+                    const sr = decoded.sampleRate;
+                    const threshold = 0.012;
+                    let startSample = 0;
+                    let endSample = ch.length - 1;
+
+                    for (let i = 0; i < ch.length; i++) {
+                        if (Math.abs(ch[i]) > threshold) {
+                            startSample = Math.max(0, i - Math.floor(sr * 0.02));
+                            break;
+                        }
+                    }
+                    for (let i = ch.length - 1; i > startSample; i--) {
+                        if (Math.abs(ch[i]) > threshold) {
+                            endSample = Math.min(ch.length - 1, i + Math.floor(sr * 0.05));
+                            break;
+                        }
+                    }
+
+                    const startSec = startSample / sr;
+                    const endSec = Math.max(startSec + 0.4, endSample / sr);
+                    this.activeRanges[mode] = { start: startSec, end: endSec };
+                    this.playheadOffset[mode] = startSec;
+                } catch (err) {
+                    console.warn(`${mode} 오디오 디코딩 실패:`, err);
+                }
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+
+                    this.compressor = this.ctx.createDynamicsCompressor();
+                    this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+                    this.compressor.knee.setValueAtTime(16, this.ctx.currentTime);
+                    this.compressor.ratio.setValueAtTime(2.0, this.ctx.currentTime);
+                    this.compressor.attack.setValueAtTime(0.01, this.ctx.currentTime);
+                    this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
+                    this.compressor.connect(this.masterGain);
+                    this.masterGain.connect(this.ctx.destination);
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                if (this.rawArrayBuffers.butter && !this.audioBuffers.butter) {
+                    this.decodeModeBuffer('butter');
+                }
+                if (this.rawArrayBuffers.cheese && !this.audioBuffers.cheese) {
+                    this.decodeModeBuffer('cheese');
+                }
+            }
+
+            getOutput() {
+                return this.compressor || this.ctx.destination;
+            }
+
+            // 실제 음원 버퍼의 유효 구간 일부를 부드럽게 재생
+            playSampleSegment(mode, targetGain = 0.9, holdSec = 0.85, rate = 1.0) {
+                if (!this.enabled) return;
+                this.init();
+
+                const buffer = this.audioBuffers[mode];
+                if (!buffer) return;
+
+                const now = this.ctx.currentTime;
+                const range = this.activeRanges[mode];
+                const span = Math.max(0.4, range.end - range.start);
+
+                // 이미 같은 모드의 음원이 재생 중이면 겹치지 않고 게인과 속도만 이어서 조절
+                if (this.currentSource && this.currentGain && this.activeMode === mode) {
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(targetGain, now, 0.03);
+                    this.currentGain.gain.setTargetAtTime(0, now + holdSec, 0.08);
+                    this.currentSource.playbackRate.setTargetAtTime(rate, now, 0.05);
+                    return;
+                }
+
+                this.disposeTactileVoiceImmediate();
+
+                const src = this.ctx.createBufferSource();
+                src.buffer = buffer;
+                src.loop = true;
+                src.loopStart = range.start;
+                src.loopEnd = range.end;
+                src.playbackRate.setValueAtTime(rate, now);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.setTargetAtTime(targetGain, now, 0.025);
+                gain.gain.setTargetAtTime(0, now + holdSec, 0.08);
+
+                src.connect(gain);
+                gain.connect(this.getOutput());
+
+                // 누를 때마다 유효 구간 내 다른 지점(몇 초 구간)에서 자연스럽게 시작
+                const randomJump = Math.random() * Math.max(0, span - 0.6);
+                const startOffset = range.start + ((this.playheadOffset[mode] - range.start + randomJump) % span);
+                this.playheadOffset[mode] = startOffset + 0.45;
+
+                src.start(now, startOffset);
+                this.currentSource = src;
+                this.currentGain = gain;
+                this.activeMode = mode;
+
+                src.onended = () => {
+                    if (this.currentSource === src) {
+                        this.currentSource = null;
+                        this.currentGain = null;
+                        this.activeMode = null;
+                    }
+                };
+            }
+
+            disposeTactileVoiceImmediate() {
+                this.hasStretched = false;
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                if (this.currentGain) {
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(0, now, 0.025);
+                }
+                if (this.currentSource) {
+                    const oldSrc = this.currentSource;
+                    setTimeout(() => {
+                        try { oldSrc.stop(); } catch (e) {}
+                    }, 90);
+                    this.currentSource = null;
+                    this.currentGain = null;
+                    this.activeMode = null;
+                }
+            }
+
+            // 말랑이를 손가락으로 꾹 누를 때 음원의 일부 구간(약 0.9초) 재생
+            startTactilePress(mode = 'cheese') {
+                if (!this.enabled) return;
+                this.hasStretched = false;
+                this.playSampleSegment(mode, 0.92, 0.9, 1.0);
+            }
+
+            // 손가락으로 주무르는(드래그) 동안 음원 구간을 이어서 재생 (멈추면 부드럽게 정지)
+            updateStretchDrag(speed, mode = 'cheese') {
+                if (!this.enabled || speed < 0.01) return;
+                this.hasStretched = true;
+                const targetGain = Math.min(0.45 + speed * 0.85, 1.0);
+                const rate = 0.96 + Math.min(speed * 0.12, 0.08);
+                this.playSampleSegment(mode, targetGain, 0.22, rate);
+            }
+
+            stopStretchDrag(mode = 'cheese') {
+                this.hasStretched = false;
+                if (!this.ctx || !this.currentGain) return;
+                const now = this.ctx.currentTime;
+                this.currentGain.gain.cancelScheduledValues(now);
+                this.currentGain.gain.setTargetAtTime(0, now, 0.045);
+            }
+
+            // [키캡] 기계식 청축 타건음 ("딸-깍!")
+            playKeycapThock() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+
+                if (now - this.lastSoundTime < 0.045) return;
+                this.lastSoundTime = now;
+
+                const pitchVar = 0.96 + Math.random() * 0.08;
+
+                const clickBuf = this.createNoiseBuffer(0.014);
+                const clickSrc = this.ctx.createBufferSource();
+                const hp = this.ctx.createBiquadFilter();
+                const bp = this.ctx.createBiquadFilter();
+                const clickGain = this.ctx.createGain();
+
+                clickSrc.buffer = clickBuf;
+                hp.type = 'highpass';
+                hp.frequency.setValueAtTime(3200 * pitchVar, now);
+
+                bp.type = 'peaking';
+                bp.frequency.setValueAtTime(4200 * pitchVar, now);
+                bp.Q.setValueAtTime(3.0, now);
+                bp.gain.setValueAtTime(8, now);
+
+                clickGain.gain.setValueAtTime(0.68, now);
+                clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.013);
+
+                clickSrc.connect(hp);
+                hp.connect(bp);
+                bp.connect(clickGain);
+                clickGain.connect(this.ctx.destination);
+
+                clickSrc.start(now);
+                clickSrc.stop(now + 0.014);
+
+                const osc1 = this.ctx.createOscillator();
+                const osc1Gain = this.ctx.createGain();
+
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(1950 * pitchVar, now);
+                osc1.frequency.exponentialRampToValueAtTime(620 * pitchVar, now + 0.018);
+
+                osc1Gain.gain.setValueAtTime(0.42, now);
+                osc1Gain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
+
+                osc1.connect(osc1Gain);
+                osc1Gain.connect(this.ctx.destination);
+
+                osc1.start(now);
+                osc1.stop(now + 0.022);
+
+                const t2 = now + 0.011;
+                const osc2 = this.ctx.createOscillator();
+                const osc2Gain = this.ctx.createGain();
+
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(1320 * pitchVar, t2);
+                osc2.frequency.exponentialRampToValueAtTime(440 * pitchVar, t2 + 0.022);
+
+                osc2Gain.gain.setValueAtTime(0.36, t2);
+                osc2Gain.gain.exponentialRampToValueAtTime(0.001, t2 + 0.025);
+
+                osc2.connect(osc2Gain);
+                osc2Gain.connect(this.ctx.destination);
+
+                osc2.start(t2);
+                osc2.stop(t2 + 0.027);
+            }
+
+            // [클리커] 경쾌한 "딸깍!" 스위치 클릭음
+            playClickerSnap() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+
+                if (now - this.lastSoundTime < 0.05) return;
+                this.lastSoundTime = now;
+
+                const snapBuf = this.createNoiseBuffer(0.015);
+                const snapSrc = this.ctx.createBufferSource();
+                const snapFilter = this.ctx.createBiquadFilter();
+                const snapGain = this.ctx.createGain();
+
+                snapSrc.buffer = snapBuf;
+                snapFilter.type = 'highpass';
+                snapFilter.frequency.setValueAtTime(3500, now);
+
+                snapGain.gain.setValueAtTime(0.65, now);
+                snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.014);
+
+                snapSrc.connect(snapFilter);
+                snapFilter.connect(snapGain);
+                snapGain.connect(this.ctx.destination);
+
+                snapSrc.start(now);
+                snapSrc.stop(now + 0.015);
+
+                setTimeout(() => {
+                    if (!this.ctx) return;
+                    const t = this.ctx.currentTime;
+                    const popOsc = this.ctx.createOscillator();
+                    const popGain = this.ctx.createGain();
+
+                    popOsc.type = 'sine';
+                    popOsc.frequency.setValueAtTime(1450, t);
+                    popOsc.frequency.exponentialRampToValueAtTime(400, t + 0.02);
+
+                    popGain.gain.setValueAtTime(0.38, t);
+                    popGain.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+
+                    popOsc.connect(popGain);
+                    popGain.connect(this.ctx.destination);
+
+                    popOsc.start(t);
+                    popOsc.stop(t + 0.025);
+                }, 10);
+            }
+
+            // [말랑이 - 수박 샤베트] 사각사각 드래그 마찰음
+            initSorbetLoop() {
+                if (this.isSorbetRunning) return;
+                this.init();
+
+                const bufferSize = this.ctx.sampleRate * 2;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                this.sorbetSource = this.ctx.createBufferSource();
+                this.sorbetSource.buffer = buffer;
+                this.sorbetSource.loop = true;
+
+                this.sorbetFilter = this.ctx.createBiquadFilter();
+                this.sorbetFilter.type = 'bandpass';
+                this.sorbetFilter.frequency.setValueAtTime(1200, this.ctx.currentTime);
+                this.sorbetFilter.Q.setValueAtTime(1.8, this.ctx.currentTime);
+
+                this.sorbetGain = this.ctx.createGain();
+                this.sorbetGain.gain.setValueAtTime(0, this.ctx.currentTime);
+
+                this.sorbetSource.connect(this.sorbetFilter);
+                this.sorbetFilter.connect(this.sorbetGain);
+                this.sorbetGain.connect(this.ctx.destination);
+
+                this.sorbetSource.start();
+                this.isSorbetRunning = true;
+            }
+
+            updateSorbetDrag(speed) {
+                if (!this.enabled) return;
+                this.initSorbetLoop();
+                if (!this.sorbetGain) return;
+
+                const now = this.ctx.currentTime;
+                const targetGain = Math.min(speed * 1.5, 0.32);
+                const targetFreq = 850 + Math.min(speed * 1800, 1600);
+
+                this.sorbetGain.gain.setTargetAtTime(targetGain, now, 0.03);
+                this.sorbetFilter.frequency.setTargetAtTime(targetFreq, now, 0.04);
+            }
+
+            stopSorbetDrag() {
+                if (this.sorbetGain && this.ctx) {
+                    this.sorbetGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+                }
+            }
+
+            // [왁뿌볼] 왁스 파쇄 스냅 사운드
+            playWaxCrackSnap() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+
+                const noiseBuf = this.createNoiseBuffer(0.08);
+                const noiseSrc = this.ctx.createBufferSource();
+                const filter = this.ctx.createBiquadFilter();
+                const gain = this.ctx.createGain();
+
+                noiseSrc.buffer = noiseBuf;
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(1800, now);
+
+                gain.gain.setValueAtTime(0.45, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+                noiseSrc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                noiseSrc.start(now);
+                noiseSrc.stop(now + 0.08);
+            }
+
+            playWaxShatter() {
+                if (!this.enabled) return;
+                this.init();
+                for (let i = 0; i < 3; i++) {
+                    setTimeout(() => this.playWaxCrackSnap(), i * 35);
+                }
+            }
+
+            createNoiseBuffer(duration) {
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                return buffer;
+            }
+        }
+
+        const soundEngine = new FidgetAudioEngine();
+
+        /* =========================================================================
+           2. THREE.JS 3D 씬 및 통합 상태 변수
+           ========================================================================= */
+        let scene, camera, renderer, currentMeshGroup;
+        let activeMainTab = 'keycap';
+        let currentClickerType = 'clover';
+        let currentMallangType = 'butter';
+
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+        let isPointerDown = false;
+        let pointerButton = 0;
+        let previousMousePosition = { x: 0, y: 0 };
+
+        // 키캡 & 클리커 프레스 물리 변수
+        let pressableParts = [];
+
+        // 말랑이 & 왁뿌볼 버텍스 탄성 물리 변수
+        let mainMesh = null;
+        let originalPositions = null;
+        let velocities = null;
+        let activeGeometry = null;
+        let isDragging = false;
+        let grabbedVertexIndex = -1;
+        let grabPlane = new THREE.Plane();
+        let pullTarget = new THREE.Vector3();
+
+        // 왁뿌볼 전용 상태 변수
+        let waxShellMesh = null;
+        let waxCracksCanvas = null;
+        let waxCracksTexture = null;
+        let waxCrackContext = null;
+        let waxAlphaCanvas = null;
+        let waxAlphaContext = null;
+        let waxAlphaTexture = null;
+        let waxCrackCount = 0;
+        let isWaxShattered = false;
+        let waxHoldTimer = null;
+        let waxParticlesGroup = null;
+        let currentTouchUV = null;
+
+        function init3D() {
+            const canvas = document.getElementById('webgl-canvas');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xfefeef);
+
+            camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(2.4, 3.2, 4.2);
+            camera.lookAt(0, -0.1, 0);
+
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.56);
+            scene.add(ambientLight);
+
+            const mainLight = new THREE.DirectionalLight(0xffffff, 0.58);
+            mainLight.position.set(4, 7, 5);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 1024;
+            mainLight.shadow.mapSize.height = 1024;
+            scene.add(mainLight);
+
+            const fillLight1 = new THREE.DirectionalLight(0xfffae6, 0.36);
+            fillLight1.position.set(-4, 3, -3);
+            scene.add(fillLight1);
+
+            const fillLight2 = new THREE.DirectionalLight(0xffffff, 0.32);
+            fillLight2.position.set(0, -3, 3);
+            scene.add(fillLight2);
+
+            currentMeshGroup = new THREE.Group();
+            scene.add(currentMeshGroup);
+
+            buildKeycapTesterModel();
+            setupEventListeners();
+            animate();
+        }
+
+        function setCameraForMode(mode) {
+            if (mode === 'keycap' || mode === 'clicker') {
+                camera.fov = 36;
+                camera.position.set(2.4, 3.2, 4.2);
+            } else {
+                camera.fov = 38;
+                camera.position.set(0, 3.2, 4.8);
+            }
+            camera.lookAt(0, -0.1, 0);
+            camera.updateProjectionMatrix();
+        }
+
+        function setupPhysicsBuffers(geometry) {
+            activeGeometry = geometry;
+            const posAttr = geometry.attributes.position;
+            const count = posAttr.count;
+
+            originalPositions = new Float32Array(count * 3);
+            velocities = new Float32Array(count * 3);
+
+            for (let i = 0; i < count * 3; i++) {
+                originalPositions[i] = posAttr.array[i];
+                velocities[i] = 0;
+            }
+        }
+
+        function clearCurrentGroup() {
+            pressableParts = [];
+            mainMesh = null;
+            activeGeometry = null;
+            originalPositions = null;
+            velocities = null;
+            isDragging = false;
+            grabbedVertexIndex = -1;
+
+            if (waxHoldTimer) {
+                clearInterval(waxHoldTimer);
+                waxHoldTimer = null;
+            }
+            soundEngine.stopSorbetDrag();
+            soundEngine.disposeTactileVoiceImmediate();
+
+            while (currentMeshGroup.children.length > 0) {
+                const obj = currentMeshGroup.children[0];
+                if (obj.geometry) obj.geometry.dispose();
+                if (obj.material) {
+                    if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+                    else obj.material.dispose();
+                }
+                currentMeshGroup.remove(obj);
+            }
+            waxShellMesh = null;
+            if (waxParticlesGroup) {
+                scene.remove(waxParticlesGroup);
+                waxParticlesGroup = null;
+            }
+            currentMeshGroup.rotation.set(0, 0, 0);
+            currentMeshGroup.position.set(0, 0, 0);
+            currentMeshGroup.scale.set(1, 1, 1);
+        }
+
+        /* =========================================================================
+           3-A. [키캡 & 클리커] 3D 모델링
+           ========================================================================= */
+        function buildKeycapTesterModel() {
+            clearCurrentGroup();
+
+            const testerGroup = new THREE.Group();
+
+            const acrylicGeo = new THREE.BoxGeometry(4.4, 0.72, 1.3);
+            const acrylicMat = new THREE.MeshPhysicalMaterial({
+                color: 0xeaf2fb,
+                roughness: 0.14,
+                metalness: 0.02,
+                opacity: 0.62,
+                transparent: true,
+                depthWrite: false,
+                clearcoat: 0.85,
+                clearcoatRoughness: 0.12
+            });
+            const acrylicBase = new THREE.Mesh(acrylicGeo, acrylicMat);
+            acrylicBase.position.y = -0.38;
+            acrylicBase.renderOrder = 3;
+            testerGroup.add(acrylicBase);
+
+            const keyColors = [0xff8fb1, 0x63d8ff, 0xd696ff, 0xffdf59];
+            const xPositions = [-1.5, -0.5, 0.5, 1.5];
+
+            const switchHousingMat = new THREE.MeshPhysicalMaterial({
+                color: 0xf4f8fd,
+                transparent: true,
+                opacity: 0.68,
+                roughness: 0.18,
+                depthWrite: false,
+                clearcoat: 0.6
+            });
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+            const contactMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.72, roughness: 0.28 });
+
+            xPositions.forEach((xPos, idx) => {
+                const socketMesh = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.44, 0.85), switchHousingMat);
+                socketMesh.position.set(xPos, -0.11, 0);
+                socketMesh.renderOrder = 2;
+                testerGroup.add(socketMesh);
+
+                const contactMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.38), contactMat);
+                contactMesh.position.set(xPos - 0.18, -0.11, 0);
+                contactMesh.renderOrder = 1;
+                testerGroup.add(contactMesh);
+
+                const stemGroup = new THREE.Group();
+                const stemV = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.4, 0.35), stemMat);
+                const stemH = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 0.15), stemMat);
+                stemV.renderOrder = 1;
+                stemH.renderOrder = 1;
+                stemGroup.add(stemV);
+                stemGroup.add(stemH);
+                stemGroup.position.set(xPos, 0.1, 0);
+                testerGroup.add(stemGroup);
+
+                const keycapGroup = new THREE.Group();
+                const capGeo = new THREE.CylinderGeometry(0.4, 0.52, 0.48, 4, 1);
+                capGeo.rotateY(Math.PI / 4);
+
+                const capMat = new THREE.MeshPhysicalMaterial({
+                    color: keyColors[idx],
+                    emissive: keyColors[idx],
+                    emissiveIntensity: 0.08,
+                    roughness: 0.48,
+                    metalness: 0.02,
+                    clearcoat: 0.12,
+                    clearcoatRoughness: 0.35
+                });
+
+                const capMesh = new THREE.Mesh(capGeo, capMat);
+                capMesh.castShadow = true;
+                capMesh.renderOrder = 4;
+                keycapGroup.add(capMesh);
+
+                keycapGroup.position.set(xPos, 0.48, 0);
+                testerGroup.add(keycapGroup);
+
+                pressableParts.push({
+                    mesh: keycapGroup,
+                    origY: 0.48,
+                    pressY: 0.26,
+                    currentY: 0.48,
+                    isPressed: false,
+                    type: 'keycap'
+                });
+            });
+
+            testerGroup.scale.set(0.68, 0.68, 0.68);
+            currentMeshGroup.add(testerGroup);
+            currentMeshGroup.rotation.y = -Math.PI / 8;
+        }
+
+        function buildCloverClicker() {
+            clearCurrentGroup();
+
+            const cloverRoot = new THREE.Group();
+            const housingMat = new THREE.MeshStandardMaterial({ color: 0x186a3b, roughness: 0.4 });
+            const cloverHousingGroup = new THREE.Group();
+
+            const lobeGeo = new THREE.CylinderGeometry(0.58, 0.58, 0.28, 32);
+            const dist = 0.38;
+            const angles = [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
+
+            angles.forEach(ang => {
+                const lobe = new THREE.Mesh(lobeGeo, housingMat);
+                lobe.position.set(Math.cos(ang) * dist, -0.14, Math.sin(ang) * dist);
+                lobe.castShadow = true;
+                cloverHousingGroup.add(lobe);
+            });
+
+            const centerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.28, 32), housingMat);
+            centerCore.position.y = -0.14;
+            cloverHousingGroup.add(centerCore);
+
+            cloverRoot.add(cloverHousingGroup);
+
+            const heartShape = new THREE.Shape();
+            heartShape.moveTo(0, 0);
+            heartShape.bezierCurveTo(-0.05, 0.1, -0.32, 0.22, -0.32, 0.48);
+            heartShape.bezierCurveTo(-0.32, 0.72, -0.14, 0.82, 0, 0.62);
+            heartShape.bezierCurveTo(0.14, 0.82, 0.32, 0.72, 0.32, 0.48);
+            heartShape.bezierCurveTo(0.32, 0.22, 0.05, 0.1, 0, 0);
+
+            const extrudeSettings = { depth: 0.32, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 3 };
+            const heartGeo = new THREE.ExtrudeGeometry(heartShape, extrudeSettings);
+            heartGeo.rotateX(-Math.PI / 2);
+
+            angles.forEach((ang) => {
+                const leafGroup = new THREE.Group();
+                const leafMat = new THREE.MeshStandardMaterial({
+                    color: 0x2ecc71,
+                    emissive: 0x000000,
+                    roughness: 0.3
+                });
+
+                const heartMesh = new THREE.Mesh(heartGeo, leafMat);
+                heartMesh.castShadow = true;
+                leafGroup.add(heartMesh);
+
+                leafGroup.rotation.y = -ang - Math.PI / 2;
+                leafGroup.position.set(0, 0.02, 0);
+                cloverRoot.add(leafGroup);
+
+                pressableParts.push({
+                    mesh: leafGroup,
+                    leafMat: leafMat,
+                    origY: 0.02,
+                    pressY: -0.1,
+                    currentY: 0.02,
+                    isPressed: false,
+                    type: 'clicker'
+                });
+            });
+
+            cloverRoot.scale.set(1.18, 1.18, 1.18);
+            currentMeshGroup.add(cloverRoot);
+        }
+
+        function buildOmuriceClicker() {
+            clearCurrentGroup();
+
+            const omuriceRoot = new THREE.Group();
+
+            const plateGeo = new THREE.CylinderGeometry(1.7, 1.55, 0.18, 32);
+            plateGeo.scale(1.2, 1.0, 1.0);
+            const plateMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.25 });
+            const plateMesh = new THREE.Mesh(plateGeo, plateMat);
+            plateMesh.position.y = -0.28;
+            plateMesh.castShadow = true;
+            plateMesh.receiveShadow = true;
+            omuriceRoot.add(plateMesh);
+
+            const sauceRingGeo = new THREE.TorusGeometry(1.48, 0.035, 8, 32);
+            sauceRingGeo.rotateX(Math.PI / 2);
+            sauceRingGeo.scale(1.18, 0.96, 1.0);
+            const sauceMat = new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.3 });
+            const sauceRing = new THREE.Mesh(sauceRingGeo, sauceMat);
+            sauceRing.position.y = -0.18;
+            omuriceRoot.add(sauceRing);
+
+            const demiGeo = new THREE.CylinderGeometry(1.38, 1.38, 0.06, 32);
+            demiGeo.scale(1.15, 1.0, 0.9);
+            const demiMat = new THREE.MeshStandardMaterial({ color: 0x4a2311, roughness: 0.4 });
+            const demiMesh = new THREE.Mesh(demiGeo, demiMat);
+            demiMesh.position.y = -0.17;
+            omuriceRoot.add(demiMesh);
+
+            const peaGeo = new THREE.SphereGeometry(0.11, 12, 12);
+            const peaMat = new THREE.MeshStandardMaterial({ color: 0x27ae60, roughness: 0.3 });
+            [ [0.95, -0.07, 0.42], [1.08, -0.07, 0.3], [1.02, -0.07, 0.54], [1.18, -0.07, 0.45] ].forEach(p => {
+                const pea = new THREE.Mesh(peaGeo, peaMat);
+                pea.position.set(p[0], p[1], p[2]);
+                omuriceRoot.add(pea);
+            });
+
+            const tomatoGeo = new THREE.SphereGeometry(0.16, 16, 16);
+            const tomatoMat = new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.2 });
+            [ [-0.95, -0.03, 0.52], [-1.12, -0.03, 0.38] ].forEach(p => {
+                const tom = new THREE.Mesh(tomatoGeo, tomatoMat);
+                tom.position.set(p[0], p[1], p[2]);
+                omuriceRoot.add(tom);
+            });
+
+            const eggGroup = new THREE.Group();
+            const eggGeo = new THREE.SphereGeometry(1.0, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.5);
+            eggGeo.scale(1.1, 0.52, 0.82);
+            const eggMat = new THREE.MeshStandardMaterial({ color: 0xffca28, roughness: 0.45 });
+
+            const eggMesh = new THREE.Mesh(eggGeo, eggMat);
+            eggMesh.castShadow = true;
+            eggGroup.add(eggMesh);
+
+            const eggBottomGeo = new THREE.CircleGeometry(1.0, 32);
+            eggBottomGeo.rotateX(Math.PI / 2);
+            eggBottomGeo.scale(1.1, 1.0, 0.82);
+            const eggBottomMesh = new THREE.Mesh(eggBottomGeo, eggMat);
+            eggGroup.add(eggBottomMesh);
+
+            const curvePoints = [];
+            const numPts = 60;
+            const a = 1.1, b = 0.52, c = 0.82;
+
+            for (let i = 0; i <= numPts; i++) {
+                const t = (i / numPts) * Math.PI * 2;
+                const hx = (16 * Math.pow(Math.sin(t), 3)) / 16.0 * 0.36;
+                const hz = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16.0 * 0.36;
+
+                const radSq = Math.pow(hx / a, 2) + Math.pow(hz / c, 2);
+                const hy = b * Math.sqrt(Math.max(0.001, 1.0 - radSq)) + 0.015;
+
+                curvePoints.push(new THREE.Vector3(hx, hy, hz));
+            }
+
+            const heartCurve = new THREE.CatmullRomCurve3(curvePoints, true);
+            const ketchupTubeGeo = new THREE.TubeGeometry(heartCurve, 64, 0.032, 12, true);
+
+            const ketchupMat = new THREE.MeshPhysicalMaterial({
+                color: 0xd63031,
+                roughness: 0.15,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.1
+            });
+
+            const ketchupMesh = new THREE.Mesh(ketchupTubeGeo, ketchupMat);
+            ketchupMesh.castShadow = true;
+            eggGroup.add(ketchupMesh);
+
+            eggGroup.position.y = -0.142;
+            omuriceRoot.add(eggGroup);
+
+            omuriceRoot.scale.set(0.92, 0.92, 0.92);
+            currentMeshGroup.add(omuriceRoot);
+
+            pressableParts.push({
+                mesh: eggGroup,
+                origY: -0.142,
+                pressY: -0.22,
+                currentY: -0.142,
+                isPressed: false,
+                type: 'clicker'
+            });
+        }
+
+        function buildDumplingClicker() {
+            clearCurrentGroup();
+
+            const dumplingRoot = new THREE.Group();
+
+            const steamerGeo = new THREE.CylinderGeometry(1.25, 1.25, 0.75, 32, 1, true);
+            const steamerMat = new THREE.MeshStandardMaterial({
+                color: 0xc89d5c,
+                roughness: 0.6,
+                side: THREE.DoubleSide
+            });
+            const steamer = new THREE.Mesh(steamerGeo, steamerMat);
+            steamer.position.y = -0.1;
+            steamer.castShadow = true;
+            dumplingRoot.add(steamer);
+
+            const outerBottomGeo = new THREE.CylinderGeometry(1.242, 1.242, 0.09, 32);
+            const outerBottomMat = new THREE.MeshStandardMaterial({ color: 0xa67a3e, roughness: 0.65 });
+            const outerBottom = new THREE.Mesh(outerBottomGeo, outerBottomMat);
+            outerBottom.position.y = -0.46;
+            outerBottom.castShadow = true;
+            dumplingRoot.add(outerBottom);
+
+            const ringGeo = new THREE.TorusGeometry(1.26, 0.045, 8, 32);
+            ringGeo.rotateX(Math.PI / 2);
+            const ringMat = new THREE.MeshStandardMaterial({ color: 0x936b33, roughness: 0.5 });
+
+            const r1 = new THREE.Mesh(ringGeo, ringMat);
+            r1.position.y = 0.27;
+            dumplingRoot.add(r1);
+
+            const r2 = new THREE.Mesh(ringGeo, ringMat);
+            r2.position.y = -0.47;
+            dumplingRoot.add(r2);
+
+            const innerFloor = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.2, 1.2, 0.08, 32),
+                new THREE.MeshStandardMaterial({ color: 0x5a3b1a, roughness: 0.8 })
+            );
+            innerFloor.position.y = -0.18;
+            dumplingRoot.add(innerFloor);
+
+            const paperMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.16, 1.16, 0.02, 32),
+                new THREE.MeshStandardMaterial({ color: 0xfdfbf7, roughness: 0.9 })
+            );
+            paperMesh.position.y = -0.13;
+            dumplingRoot.add(paperMesh);
+
+            const dumplingGroup = new THREE.Group();
+            const dumplingGeo = new THREE.SphereGeometry(1.18, 48, 32);
+            dumplingGeo.scale(1.0, 0.76, 1.0);
+
+            const posAttr = dumplingGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                let x = posAttr.getX(i);
+                let y = posAttr.getY(i);
+                let z = posAttr.getZ(i);
+
+                if (y > -0.1) {
+                    const angle = Math.atan2(z, x);
+                    const heightFactor = Math.pow((y + 0.1) / 0.8, 1.2);
+                    const fold = Math.sin(angle * 16) * 0.08 * heightFactor;
+                    x += Math.cos(angle) * fold;
+                    z += Math.sin(angle) * fold;
+                }
+                if (y < -0.35) {
+                    y = -0.35;
+                }
+                posAttr.setXYZ(i, x, y, z);
+            }
+            dumplingGeo.computeVertexNormals();
+
+            const dumplingMat = new THREE.MeshStandardMaterial({
+                color: 0xf5efe0,
+                roughness: 0.55,
+                metalness: 0.05
+            });
+
+            const dumplingMesh = new THREE.Mesh(dumplingGeo, dumplingMat);
+            dumplingMesh.castShadow = true;
+            dumplingGroup.add(dumplingMesh);
+
+            dumplingGroup.position.y = 0.24;
+            dumplingRoot.add(dumplingGroup);
+
+            dumplingRoot.scale.set(0.75, 0.75, 0.75);
+            currentMeshGroup.add(dumplingRoot);
+
+            pressableParts.push({
+                mesh: dumplingGroup,
+                origY: 0.24,
+                pressY: 0.16,
+                currentY: 0.24,
+                isPressed: false,
+                type: 'clicker'
+            });
+        }
+
+        /* =========================================================================
+           3-B. [말랑이 & 왁뿌볼] 3D 모델링 및 크랙 시스템
+           ========================================================================= */
+        function buildButterMallang() {
+            clearCurrentGroup();
+
+            const labelCanvas = document.createElement('canvas');
+            labelCanvas.width = 768;
+            labelCanvas.height = 256;
+            const ctx = labelCanvas.getContext('2d');
+
+            ctx.fillStyle = '#f4e3a1';
+            ctx.fillRect(0, 0, 768, 256);
+
+            ctx.fillStyle = '#18548a';
+            ctx.textAlign = 'left';
+            ctx.font = '800 56px sans-serif';
+            ctx.fillText('4', 96, 134);
+            ctx.font = '800 32px sans-serif';
+            ctx.fillText('OZ.', 132, 134);
+            ctx.font = '700 20px sans-serif';
+            ctx.fillText('NET WT. (113 G)', 96, 170);
+
+            ctx.textAlign = 'center';
+            ctx.font = '800 18px sans-serif';
+            ctx.fillText('SALTED', 485, 98);
+            ctx.font = '900 62px sans-serif';
+            ctx.fillText('BUTTER', 485, 160);
+
+            const butterTexture = new THREE.CanvasTexture(labelCanvas);
+            const geometry = new THREE.BoxGeometry(2.75, 0.78, 0.78, 40, 16, 16);
+
+            const pos = geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                let x = pos.getX(i);
+                let y = pos.getY(i);
+                let z = pos.getZ(i);
+                const nx = x / 1.375;
+                const ny = y / 0.39;
+                const nz = z / 0.39;
+                const corner = Math.max(0, Math.abs(nx) - 0.92) + Math.max(0, Math.abs(ny) - 0.85) + Math.max(0, Math.abs(nz) - 0.85);
+                if (corner > 0) {
+                    const shrink = 1 - Math.min(corner * 0.14, 0.045);
+                    pos.setXYZ(i, x * shrink, y * shrink, z * shrink);
+                }
+            }
+            geometry.computeVertexNormals();
+
+            const sideMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xf4e3a1,
+                emissive: 0xebd483,
+                emissiveIntensity: 0.06,
+                roughness: 0.52,
+                clearcoat: 0.06
+            });
+            const topMaterial = new THREE.MeshPhysicalMaterial({
+                map: butterTexture,
+                color: 0xffffff,
+                emissive: 0xebd483,
+                emissiveIntensity: 0.05,
+                roughness: 0.52,
+                clearcoat: 0.06
+            });
+
+            mainMesh = new THREE.Mesh(geometry, [sideMaterial, sideMaterial, topMaterial, sideMaterial, sideMaterial, sideMaterial]);
+            mainMesh.castShadow = true;
+            currentMeshGroup.add(mainMesh);
+
+            currentMeshGroup.rotation.set(0.18, -0.42, 0);
+
+            setupPhysicsBuffers(geometry);
+        }
+
+        function buildWatermelonMallang() {
+            clearCurrentGroup();
+
+            const seedCanvas = document.createElement('canvas');
+            seedCanvas.width = 512;
+            seedCanvas.height = 256;
+            const ctx = seedCanvas.getContext('2d');
+
+            ctx.fillStyle = '#ff2040';
+            ctx.fillRect(0, 0, 512, 256);
+            ctx.fillStyle = '#111111';
+            for (let i = 0; i < 55; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 256;
+                ctx.beginPath();
+                ctx.ellipse(x, y, 4, 7, Math.random() * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const seedTexture = new THREE.CanvasTexture(seedCanvas);
+            const geometry = new THREE.SphereGeometry(0.7, 40, 40);
+
+            const material = new THREE.MeshPhysicalMaterial({
+                map: seedTexture,
+                color: 0xff2e4c,
+                emissive: 0xff2040,
+                emissiveIntensity: 0.1,
+                roughness: 0.25,
+                transmission: 0.2,
+                clearcoat: 0.6
+            });
+
+            mainMesh = new THREE.Mesh(geometry, material);
+            mainMesh.castShadow = true;
+            currentMeshGroup.add(mainMesh);
+
+            setupPhysicsBuffers(geometry);
+        }
+
+        function buildCheeseMallang() {
+            clearCurrentGroup();
+
+            const geometry = new THREE.BoxGeometry(1.32, 1.32, 1.32, 42, 42, 42);
+            const pos = geometry.attributes.position;
+            const count = pos.count;
+            const colors = new Float32Array(count * 3);
+
+            // 레퍼런스 이미지의 뽀얀 파스텔 버터크림 옐로우 + 은은한 허니 치즈 구멍 색감 복원
+            const baseColor = new THREE.Color(0xfff09a);
+            const edgeTint = new THREE.Color(0xf7dc74);
+            const holeColor = new THREE.Color(0xdfa228);
+            const tempColor = new THREE.Color();
+
+            const pitCenters = [
+                { pos: new THREE.Vector3(0.36, 0.28, 0.66), r: 0.28, d: 0.22 },
+                { pos: new THREE.Vector3(-0.32, -0.26, 0.66), r: 0.31, d: 0.24 },
+                { pos: new THREE.Vector3(0.05, -0.38, 0.66), r: 0.18, d: 0.14 },
+                { pos: new THREE.Vector3(0.66, -0.15, 0.26), r: 0.30, d: 0.23 },
+                { pos: new THREE.Vector3(0.66, 0.32, -0.25), r: 0.24, d: 0.18 },
+                { pos: new THREE.Vector3(-0.66, 0.22, -0.18), r: 0.29, d: 0.22 },
+                { pos: new THREE.Vector3(-0.66, -0.28, 0.28), r: 0.22, d: 0.17 },
+                { pos: new THREE.Vector3(0.24, 0.66, 0.22), r: 0.28, d: 0.21 },
+                { pos: new THREE.Vector3(-0.28, 0.66, -0.24), r: 0.25, d: 0.19 },
+                { pos: new THREE.Vector3(-0.22, -0.66, 0.24), r: 0.27, d: 0.20 },
+                { pos: new THREE.Vector3(0.28, -0.66, -0.22), r: 0.24, d: 0.18 },
+                { pos: new THREE.Vector3(0.22, 0.15, -0.66), r: 0.29, d: 0.22 }
+            ];
+
+            for (let i = 0; i < count; i++) {
+                let v = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
+                const maxComp = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));
+                let edgeShade = 0;
+                if (maxComp > 0.56) {
+                    const edgeFactor = (maxComp - 0.56) / 0.1;
+                    v.multiplyScalar(1 - edgeFactor * 0.045);
+                    edgeShade = Math.min(1, edgeFactor * 0.5);
+                }
+
+                let holeShade = 0;
+                for (let k = 0; k < pitCenters.length; k++) {
+                    const pit = pitCenters[k];
+                    const dist = v.distanceTo(pit.pos);
+                    if (dist < pit.r) {
+                        const t = 1 - dist / pit.r;
+                        const depth = Math.pow(t, 1.8) * pit.d;
+                        v.addScaledVector(pit.pos.clone().negate().normalize(), depth);
+                        holeShade = Math.max(holeShade, Math.pow(t, 1.15));
+                    }
+                }
+                pos.setXYZ(i, v.x, v.y, v.z);
+
+                tempColor.copy(baseColor)
+                    .lerp(edgeTint, edgeShade * 0.45)
+                    .lerp(holeColor, holeShade * 0.88);
+                colors[i * 3] = tempColor.r;
+                colors[i * 3 + 1] = tempColor.g;
+                colors[i * 3 + 2] = tempColor.b;
+            }
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            geometry.computeVertexNormals();
+
+            const material = new THREE.MeshPhysicalMaterial({
+                vertexColors: true,
+                emissive: 0x000000,
+                emissiveIntensity: 0.0,
+                roughness: 0.42,
+                metalness: 0.0,
+                clearcoat: 0.22,
+                clearcoatRoughness: 0.35
+            });
+            mainMesh = new THREE.Mesh(geometry, material);
+            mainMesh.castShadow = true;
+            currentMeshGroup.add(mainMesh);
+
+            currentMeshGroup.rotation.set(0.22, -0.48, 0);
+
+            setupPhysicsBuffers(geometry);
+        }
+
+        function buildWaxBall() {
+            clearCurrentGroup();
+            waxCrackCount = 0;
+            isWaxShattered = false;
+            currentTouchUV = null;
+            updateWaxHUD();
+
+            const innerGeo = new THREE.SphereGeometry(1.01, 40, 40);
+            const innerMat = new THREE.MeshPhysicalMaterial({
+                color: 0x82cd47,
+                emissive: 0x6ab030,
+                emissiveIntensity: 0.1,
+                roughness: 0.22,
+                transmission: 0.22,
+                clearcoat: 0.85
+            });
+            mainMesh = new THREE.Mesh(innerGeo, innerMat);
+            mainMesh.castShadow = true;
+            currentMeshGroup.add(mainMesh);
+
+            waxCracksCanvas = document.createElement('canvas');
+            waxCracksCanvas.width = 512;
+            waxCracksCanvas.height = 512;
+            waxCrackContext = waxCracksCanvas.getContext('2d');
+
+            waxCrackContext.fillStyle = '#f8f2e4';
+            waxCrackContext.fillRect(0, 0, 512, 512);
+
+            waxCracksTexture = new THREE.CanvasTexture(waxCracksCanvas);
+
+            waxAlphaCanvas = document.createElement('canvas');
+            waxAlphaCanvas.width = 512;
+            waxAlphaCanvas.height = 512;
+            waxAlphaContext = waxAlphaCanvas.getContext('2d');
+            waxAlphaContext.fillStyle = '#ffffff';
+            waxAlphaContext.fillRect(0, 0, 512, 512);
+
+            waxAlphaTexture = new THREE.CanvasTexture(waxAlphaCanvas);
+
+            const waxGeo = new THREE.SphereGeometry(1.09, 48, 48);
+            const waxMat = new THREE.MeshPhysicalMaterial({
+                map: waxCracksTexture,
+                alphaMap: waxAlphaTexture,
+                transparent: true,
+                alphaTest: 0.2,
+                side: THREE.DoubleSide,
+                roughness: 0.52,
+                clearcoat: 0.18,
+                bumpMap: waxCracksTexture,
+                bumpScale: 0.025
+            });
+
+            waxShellMesh = new THREE.Mesh(waxGeo, waxMat);
+            waxShellMesh.castShadow = true;
+            currentMeshGroup.add(waxShellMesh);
+
+            setupPhysicsBuffers(innerGeo);
+        }
+
+        function drawLightningCrackAtHit(step, uv) {
+            if (!waxCrackContext || !waxAlphaContext) return;
+
+            let centerX = 256;
+            let centerY = 230;
+
+            if (uv) {
+                centerX = uv.x * 512;
+                centerY = (1 - uv.y) * 512;
+            }
+
+            centerX += (Math.random() - 0.5) * 35;
+            centerY += (Math.random() - 0.5) * 35;
+
+            const rayCount = 3;
+            const baseOffset = Math.random() * Math.PI * 2;
+            const gapWidth = 2.2 + step * 1.4;
+
+            for (let r = 0; r < rayCount; r++) {
+                let angle = baseOffset + (Math.PI * 2 * r) / rayCount + (Math.random() - 0.5) * 0.35;
+                let cx = centerX;
+                let cy = centerY;
+
+                const pts = [{ x: cx, y: cy }];
+                const segs = 2 + Math.floor(step * 0.7);
+                for (let s = 0; s < segs; s++) {
+                    angle += (s % 2 === 0 ? 0.42 : -0.42) + (Math.random() - 0.5) * 0.2;
+                    const len = 36 + step * 16 + Math.random() * 14;
+                    cx += Math.cos(angle) * len;
+                    cy += Math.sin(angle) * len;
+                    pts.push({ x: cx, y: cy });
+                }
+
+                waxCrackContext.save();
+                waxCrackContext.lineCap = 'round';
+                waxCrackContext.lineJoin = 'miter';
+                waxCrackContext.strokeStyle = '#ffffff';
+                waxCrackContext.lineWidth = gapWidth + 4.5;
+                waxCrackContext.beginPath();
+                waxCrackContext.moveTo(pts[0].x, pts[0].y);
+                for (let i = 1; i < pts.length; i++) waxCrackContext.lineTo(pts[i].x, pts[i].y);
+                waxCrackContext.stroke();
+                waxCrackContext.restore();
+
+                waxAlphaContext.save();
+                waxAlphaContext.lineCap = 'round';
+                waxAlphaContext.lineJoin = 'miter';
+                waxAlphaContext.strokeStyle = '#000000';
+                waxAlphaContext.lineWidth = gapWidth;
+                waxAlphaContext.beginPath();
+                waxAlphaContext.moveTo(pts[0].x, pts[0].y);
+                for (let i = 1; i < pts.length; i++) waxAlphaContext.lineTo(pts[i].x, pts[i].y);
+                waxAlphaContext.stroke();
+                waxAlphaContext.restore();
+            }
+
+            waxCracksTexture.needsUpdate = true;
+            waxAlphaTexture.needsUpdate = true;
+            soundEngine.playWaxCrackSnap();
+        }
+
+        function processWaxSqueezeStep() {
+            if (isWaxShattered || activeMainTab !== 'wax') return;
+
+            currentMeshGroup.scale.set(1.025, 0.965, 1.025);
+
+            if (waxCrackCount < 3) {
+                waxCrackCount++;
+                updateWaxHUD();
+                drawLightningCrackAtHit(waxCrackCount, currentTouchUV);
+            } else if (waxCrackCount >= 3) {
+                shatterWaxShell();
+            }
+        }
+
+        function shatterWaxShell() {
+            if (isWaxShattered) return;
+            isWaxShattered = true;
+
+            soundEngine.playWaxShatter();
+
+            if (waxShellMesh) {
+                waxShellMesh.visible = false;
+            }
+
+            waxParticlesGroup = new THREE.Group();
+            scene.add(waxParticlesGroup);
+
+            const shardGeo = new THREE.TetrahedronGeometry(0.16, 0);
+            shardGeo.scale(1.3, 0.35, 1.0);
+            const shardMat = new THREE.MeshPhysicalMaterial({
+                color: 0xf8f2e4,
+                roughness: 0.45,
+                clearcoat: 0.2
+            });
+
+            for (let i = 0; i < 36; i++) {
+                const shard = new THREE.Mesh(shardGeo, shardMat);
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                const dir = new THREE.Vector3(
+                    Math.sin(phi) * Math.cos(theta),
+                    Math.cos(phi),
+                    Math.sin(phi) * Math.sin(theta)
+                );
+
+                shard.position.copy(currentMeshGroup.position).addScaledVector(dir, 1.05);
+                shard.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+
+                const vel = dir.multiplyScalar(0.08 + Math.random() * 0.09);
+                vel.y += 0.08;
+
+                shard.userData = {
+                    velocity: vel,
+                    rotSpeed: new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.28,
+                        (Math.random() - 0.5) * 0.28,
+                        (Math.random() - 0.5) * 0.28
+                    ),
+                    life: 1.0
+                };
+                waxParticlesGroup.add(shard);
+            }
+
+            const barContainer = document.getElementById('wax-bar-container');
+            if (barContainer) barContainer.classList.add('hidden');
+        }
+
+        function rewrapWax() {
+            if (activeMainTab === 'wax') {
+                buildWaxBall();
+                const barContainer = document.getElementById('wax-bar-container');
+                if (barContainer) barContainer.classList.remove('hidden');
+            }
+        }
+
+        function updateWaxHUD() {
+            const bar = document.getElementById('crack-bar');
+            if (bar) {
+                const pct = Math.min((waxCrackCount / 3) * 100, 100);
+                bar.style.width = `${pct}%`;
+            }
+        }
+
+        /* =========================================================================
+           4. 마우스/터치 통합 이벤트 및 물리 반응
+           ========================================================================= */
+        function setupEventListeners() {
+            const canvas = document.getElementById('webgl-canvas');
+            document.addEventListener('contextmenu', e => e.preventDefault());
+
+            canvas.addEventListener('pointerdown', onPointerDown);
+            canvas.addEventListener('pointermove', onPointerMove);
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function updateMouseCoords(e) {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        }
+
+        function applyPressDent(hitPoint) {
+            if (!activeGeometry || !mainMesh) return;
+
+            const localHit = mainMesh.worldToLocal(hitPoint.clone());
+            const posAttr = activeGeometry.attributes.position;
+
+            for (let i = 0; i < posAttr.count; i++) {
+                const vPos = new THREE.Vector3(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+                const dist = vPos.distanceTo(localHit);
+
+                if (dist < 0.6) {
+                    const factor = Math.cos((dist / 0.6) * (Math.PI / 2));
+                    vPos.addScaledVector(localHit.clone().negate().normalize(), 0.18 * factor);
+                    posAttr.setXYZ(i, vPos.x, vPos.y, vPos.z);
+                }
+            }
+
+            posAttr.needsUpdate = true;
+            activeGeometry.computeVertexNormals();
+
+            currentMeshGroup.scale.set(1.06, 0.9, 1.06);
+
+            if (activeMainTab === 'wax' && isWaxShattered) {
+                soundEngine.startTactilePress('cheese');
+            } else if (activeMainTab === 'mallang') {
+                if (currentMallangType === 'cheese') soundEngine.startTactilePress('cheese');
+                else if (currentMallangType === 'butter') soundEngine.startTactilePress('butter');
+            }
+        }
+
+        function onPointerDown(e) {
+            isPointerDown = true;
+            pointerButton = e.button;
+            updateMouseCoords(e);
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+
+            raycaster.setFromCamera(mouse, camera);
+
+            if (activeMainTab === 'keycap' || activeMainTab === 'clicker') {
+                for (let i = 0; i < pressableParts.length; i++) {
+                    const part = pressableParts[i];
+                    const intersects = raycaster.intersectObject(part.mesh, true);
+                    if (intersects.length > 0) {
+                        part.isPressed = true;
+
+                        if (part.type === 'keycap') {
+                            soundEngine.playKeycapThock();
+                        } else {
+                            soundEngine.playClickerSnap();
+                            if (part.leafMat) {
+                                part.leafMat.emissive.setHex(0x33ff33);
+                            }
+                        }
+                        break;
+                    }
+                }
+                return;
+            }
+
+            if (pointerButton === 0) {
+                const targetMesh = (waxShellMesh && waxShellMesh.visible) ? waxShellMesh : mainMesh;
+                if (!targetMesh) return;
+
+                const intersects = raycaster.intersectObject(targetMesh);
+
+                if (intersects.length > 0) {
+                    const hit = intersects[0];
+                    currentTouchUV = hit.uv;
+
+                    if (activeMainTab === 'wax' && !isWaxShattered) {
+                        processWaxSqueezeStep();
+                        waxHoldTimer = setInterval(() => {
+                            processWaxSqueezeStep();
+                        }, 1000);
+                        return;
+                    }
+
+                    applyPressDent(hit.point);
+                    grabbedVertexIndex = findNearestVertex(hit.point);
+
+                    if (grabbedVertexIndex !== -1) {
+                        isDragging = true;
+                        grabPlane.setFromNormalAndCoplanarPoint(
+                            camera.getWorldDirection(new THREE.Vector3()).negate(),
+                            hit.point
+                        );
+                    }
+                }
+            }
+        }
+
+        function onPointerMove(e) {
+            if (!isPointerDown) return;
+
+            const deltaX = e.clientX - previousMousePosition.x;
+            const deltaY = e.clientY - previousMousePosition.y;
+            const moveSpeed = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+
+            if (activeMainTab === 'keycap' || activeMainTab === 'clicker') {
+                currentMeshGroup.rotation.y += deltaX * 0.008;
+                currentMeshGroup.rotation.x += deltaY * 0.008;
+            } else {
+                if (pointerButton === 2 || (isPointerDown && !isDragging)) {
+                    currentMeshGroup.rotation.y += deltaX * 0.008;
+                    currentMeshGroup.rotation.x += deltaY * 0.008;
+                } else if (isDragging && grabbedVertexIndex !== -1) {
+                    updateMouseCoords(e);
+                    raycaster.setFromCamera(mouse, camera);
+
+                    if (raycaster.ray.intersectPlane(grabPlane, pullTarget)) {
+                        applyVolumePreservingStretch(pullTarget, moveSpeed);
+                    }
+                }
+            }
+
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+        }
+
+        function onPointerUp() {
+            isPointerDown = false;
+            isDragging = false;
+            grabbedVertexIndex = -1;
+
+            pressableParts.forEach(part => {
+                part.isPressed = false;
+                if (part.leafMat) {
+                    part.leafMat.emissive.setHex(0x000000);
+                }
+            });
+
+            soundEngine.stopSorbetDrag();
+            soundEngine.stopStretchDrag(activeMainTab === 'wax' ? 'cheese' : currentMallangType);
+
+            if (waxHoldTimer) {
+                clearInterval(waxHoldTimer);
+                waxHoldTimer = null;
+            }
+        }
+
+        function findNearestVertex(worldPoint) {
+            if (!activeGeometry || !mainMesh) return -1;
+
+            const localPoint = mainMesh.worldToLocal(worldPoint.clone());
+            const posAttr = activeGeometry.attributes.position;
+            let minDist = Infinity;
+            let nearestIdx = -1;
+
+            for (let i = 0; i < posAttr.count; i++) {
+                const dist = localPoint.distanceToSquared(
+                    new THREE.Vector3(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i))
+                );
+                if (dist < minDist) {
+                    minDist = dist;
+                    nearestIdx = i;
+                }
+            }
+            return nearestIdx;
+        }
+
+        function applyVolumePreservingStretch(targetWorldPoint, moveSpeed) {
+            if (grabbedVertexIndex === -1 || !activeGeometry || !mainMesh) return;
+
+            const targetLocal = mainMesh.worldToLocal(targetWorldPoint.clone());
+            const posAttr = activeGeometry.attributes.position;
+
+            const grabbedOrig = new THREE.Vector3(
+                originalPositions[grabbedVertexIndex * 3],
+                originalPositions[grabbedVertexIndex * 3 + 1],
+                originalPositions[grabbedVertexIndex * 3 + 2]
+            );
+
+            const pullDir = targetLocal.clone().sub(grabbedOrig);
+            const pullMag = pullDir.length();
+            if (pullMag < 0.001) return;
+
+            const influenceRadius = 1.2;
+
+            for (let i = 0; i < posAttr.count; i++) {
+                const idx = i * 3;
+                const origPos = new THREE.Vector3(
+                    originalPositions[idx],
+                    originalPositions[idx + 1],
+                    originalPositions[idx + 2]
+                );
+
+                const dist = origPos.distanceTo(grabbedOrig);
+
+                if (dist < influenceRadius) {
+                    const factor = Math.exp(-Math.pow(dist / (influenceRadius * 0.6), 2));
+                    const finalPos = origPos.clone().add(pullDir.clone().multiplyScalar(factor * 0.55));
+                    posAttr.setXYZ(i, finalPos.x, finalPos.y, finalPos.z);
+                }
+            }
+
+            posAttr.needsUpdate = true;
+            activeGeometry.computeVertexNormals();
+
+            if (activeMainTab === 'wax' && isWaxShattered) {
+                soundEngine.updateStretchDrag(moveSpeed * 0.05, 'cheese');
+            } else if (currentMallangType === 'watermelon') {
+                soundEngine.updateSorbetDrag(moveSpeed * 0.05);
+            } else if (currentMallangType === 'cheese') {
+                soundEngine.updateStretchDrag(moveSpeed * 0.05, 'cheese');
+            } else if (currentMallangType === 'butter') {
+                soundEngine.updateStretchDrag(moveSpeed * 0.05, 'butter');
+            }
+        }
+
+        function updatePressPhysics() {
+            pressableParts.forEach(part => {
+                const targetY = part.isPressed ? part.pressY : part.origY;
+                part.currentY += (targetY - part.currentY) * 0.38;
+                part.mesh.position.y = part.currentY;
+            });
+        }
+
+        function updateVertexPhysics() {
+            if (!activeGeometry) return;
+
+            currentMeshGroup.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
+            if (isDragging) return;
+
+            const posAttr = activeGeometry.attributes.position;
+            const count = posAttr.count;
+            const springK = 0.15;
+            const damping = 0.82;
+            let needsUpdate = false;
+
+            for (let i = 0; i < count; i++) {
+                const idx = i * 3;
+                let px = posAttr.array[idx];
+                let py = posAttr.array[idx + 1];
+                let pz = posAttr.array[idx + 2];
+
+                const ox = originalPositions[idx];
+                const oy = originalPositions[idx + 1];
+                const oz = originalPositions[idx + 2];
+
+                let vx = (velocities[idx] - springK * (px - ox)) * damping;
+                let vy = (velocities[idx + 1] - springK * (py - oy)) * damping;
+                let vz = (velocities[idx + 2] - springK * (pz - oz)) * damping;
+
+                velocities[idx] = vx;
+                velocities[idx + 1] = vy;
+                velocities[idx + 2] = vz;
+
+                posAttr.array[idx] = px + vx;
+                posAttr.array[idx + 1] = py + vy;
+                posAttr.array[idx + 2] = pz + vz;
+
+                if (Math.abs(vx) > 0.0001 || Math.abs(px - ox) > 0.0001) needsUpdate = true;
+            }
+
+            if (needsUpdate) {
+                posAttr.needsUpdate = true;
+                activeGeometry.computeVertexNormals();
+            }
+        }
+
+        function updateParticles() {
+            if (!waxParticlesGroup) return;
+
+            for (let i = waxParticlesGroup.children.length - 1; i >= 0; i--) {
+                const p = waxParticlesGroup.children[i];
+                const u = p.userData;
+
+                p.position.add(u.velocity);
+                p.rotation.x += u.rotSpeed.x;
+                p.rotation.y += u.rotSpeed.y;
+
+                u.velocity.y -= 0.006;
+                u.life -= 0.02;
+
+                p.scale.setScalar(Math.max(u.life, 0.001));
+
+                if (u.life <= 0) waxParticlesGroup.remove(p);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            updatePressPhysics();
+            updateVertexPhysics();
+            updateParticles();
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /* =========================================================================
+           5. 상단 탭 및 서브 카테고리 제어
+           ========================================================================= */
+        function switchMainTab(mainTab) {
+            activeMainTab = mainTab;
+            if (scene) scene.background.setHex(0xfefeef);
+
+            const tabs = ['keycap', 'clicker', 'mallang', 'wax'];
+            tabs.forEach(t => {
+                const el = document.getElementById(`tab-${t}`);
+                if (t === mainTab) el.classList.add('active');
+                else el.classList.remove('active');
+            });
+
+            const clickerSelector = document.getElementById('clicker-selector');
+            const mallangSelector = document.getElementById('mallang-selector');
+            const waxBarContainer = document.getElementById('wax-bar-container');
+            const btnReset = document.getElementById('btn-reset');
+
+            clickerSelector.classList.add('hidden');
+            mallangSelector.classList.add('hidden');
+            waxBarContainer.classList.add('hidden');
+            btnReset.classList.add('hidden');
+
+            setCameraForMode(mainTab);
+
+            if (mainTab === 'keycap') {
+                buildKeycapTesterModel();
+            } else if (mainTab === 'clicker') {
+                clickerSelector.classList.remove('hidden');
+                selectClicker(currentClickerType);
+            } else if (mainTab === 'mallang') {
+                mallangSelector.classList.remove('hidden');
+                selectMallang(currentMallangType);
+            } else if (mainTab === 'wax') {
+                waxBarContainer.classList.remove('hidden');
+                btnReset.classList.remove('hidden');
+                buildWaxBall();
+            }
+        }
+
+        function selectClicker(type) {
+            currentClickerType = type;
+
+            ['clover', 'omurice', 'dumpling'].forEach(t => {
+                const btn = document.getElementById(`btn-${t}`);
+                if (t === type) btn.classList.add('active');
+                else btn.classList.remove('active');
+            });
+
+            if (type === 'clover') buildCloverClicker();
+            else if (type === 'omurice') buildOmuriceClicker();
+            else if (type === 'dumpling') buildDumplingClicker();
+        }
+
+        function selectMallang(type) {
+            currentMallangType = type;
+            if (scene) {
+                scene.background.setHex(type === 'cheese' ? 0xf3f4ee : 0xfefeef);
+            }
+
+            ['butter', 'watermelon', 'cheese'].forEach(t => {
+                const btn = document.getElementById(`btn-${t}`);
+                if (t === type) btn.classList.add('active');
+                else btn.classList.remove('active');
+            });
+
+            if (type === 'butter') buildButterMallang();
+            else if (type === 'watermelon') buildWatermelonMallang();
+            else if (type === 'cheese') buildCheeseMallang();
+        }
+
+        function toggleSound() {
+            soundEngine.enabled = !soundEngine.enabled;
+            const soundIcon = document.getElementById('sound-icon');
+            if (soundEngine.enabled) {
+                soundIcon.className = 'fa-solid fa-volume-high text-lg';
+            } else {
+                soundIcon.className = 'fa-solid fa-volume-xmark text-lg text-red-500';
+                soundEngine.stopSorbetDrag();
+                soundEngine.disposeTactileVoiceImmediate();
+            }
+        }
+
+        window.onload = function() {
+            init3D();
+            switchMainTab('keycap');
+        };
+    </script>
+</body>
+</html>
