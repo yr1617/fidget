@@ -148,18 +148,22 @@
                 this.enabled = true;
                 this.lastSoundTime = 0;
 
-                // GitHub 배포용 실제 음원 버퍼 및 구간 재생 상태
+                // GitHub 배포용 실제 음원 버퍼 및 촉각 연동 상태
                 this.rawArrayBuffers = { butter: null, cheese: null };
                 this.audioBuffers = { butter: null, cheese: null };
+                this.preloadPromises = { butter: null, cheese: null };
+                this.decodePromises = { butter: null, cheese: null };
                 this.activeRanges = {
                     butter: { start: 0, end: 0 },
                     cheese: { start: 0, end: 0 }
                 };
                 this.playheadOffset = { butter: 0, cheese: 0 };
                 this.currentSource = null;
+                this.currentFilter = null;
                 this.currentGain = null;
                 this.activeMode = null;
                 this.hasStretched = false;
+                this.dragIdleTimer = null;
 
                 // 수박 샤베트 노드
                 this.isSorbetRunning = false;
@@ -171,38 +175,278 @@
                 this.preloadAudioFiles();
             }
 
-            async preloadAudioFiles() {
+            preloadAudioFiles() {
                 const candidates = {
                     butter: [
+                        './soundsbutter.mp3',
                         './sounds/butter.mp3',
+                        './butter.mp3',
                         './sounds/미니 버터바 크런치 슬랑이🧈.mp3',
-                        './미니 버터바 크런치 슬랑이🧈.mp3',
-                        './butter.mp3'
+                        './미니 버터바 크런치 슬랑이🧈.mp3'
                     ],
                     cheese: [
+                        './soundscheese.wav',
                         './sounds/cheese.wav',
+                        './soundscheese.mp3',
                         './sounds/cheese.mp3',
+                        './cheese.wav',
                         './sounds/77251__iggy1345__stirring-pasta_batch1_bip.wav',
-                        './77251__iggy1345__stirring-pasta_batch1_bip.wav',
-                        './cheese.wav'
+                        './77251__iggy1345__stirring-pasta_batch1_bip.wav'
                     ]
                 };
 
                 for (const mode of ['butter', 'cheese']) {
-                    for (const path of candidates[mode]) {
-                        try {
-                            const res = await fetch(encodeURI(path));
-                            if (res.ok) {
-                                this.rawArrayBuffers[mode] = await res.arrayBuffer();
-                                if (this.ctx) {
-                                    await this.decodeModeBuffer(mode);
+                    this.preloadPromises[mode] = (async () => {
+                        for (const path of candidates[mode]) {
+                            try {
+                                const res = await fetch(encodeURI(path));
+                                if (res.ok) {
+                                    this.rawArrayBuffers[mode] = await res.arrayBuffer();
+                                    if (this.ctx) {
+                                        await this.decodeModeBuffer(mode);
+                                    }
+                                    return true;
                                 }
+                            } catch (e) {
+                                // 다음 후보 경로 탐색
+                            }
+                        }
+                        return false;
+                    })();
+                }
+            }
+
+            decodeModeBuffer(mode) {
+                if (!this.ctx || !this.rawArrayBuffers[mode]) return Promise.resolve(false);
+                if (this.audioBuffers[mode]) return Promise.resolve(true);
+                if (this.decodePromises[mode]) return this.decodePromises[mode];
+
+                this.decodePromises[mode] = (async () => {
+                    try {
+                        // slice(0)으로 원본 ArrayBuffer 보존 후 디코딩
+                        const decoded = await this.ctx.decodeAudioData(this.rawArrayBuffers[mode].slice(0));
+                        this.audioBuffers[mode] = decoded;
+
+                        // 앞뒤 무음 구간을 자동 감지해 실제 소리가 있는 유효 구간만 추출
+                        const ch = decoded.getChannelData(0);
+                        const sr = decoded.sampleRate;
+                        const threshold = 0.012;
+                        let startSample = 0;
+                        let endSample = ch.length - 1;
+
+                        for (let i = 0; i < ch.length; i++) {
+                            if (Math.abs(ch[i]) > threshold) {
+                                startSample = Math.max(0, i - Math.floor(sr * 0.02));
                                 break;
                             }
-                        } catch (e) {
-                            // 다음 후보 경로 탐색
                         }
+                        for (let i = ch.length - 1; i > startSample; i--) {
+                            if (Math.abs(ch[i]) > threshold) {
+                                endSample = Math.min(ch.length - 1, i + Math.floor(sr * 0.05));
+                                break;
+                            }
+                        }
+
+                        const startSec = startSample / sr;
+                        const endSec = Math.max(startSec + 0.4, endSample / sr);
+                        this.activeRanges[mode] = { start: startSec, end: endSec };
+                        this.playheadOffset[mode] = startSec;
+                        return true;
+                    } catch (err) {
+                        console.warn(`${mode} 오디오 디코딩 실패:`, err);
+                        return false;
+                    } finally {
+                        this.decodePromises[mode] = null;
                     }
+                })();
+
+                return this.decodePromises[mode];
+            }
+
+            async ensureBufferReady(mode) {
+                this.init();
+                if (this.audioBuffers[mode]) return this.audioBuffers[mode];
+                if (!this.rawArrayBuffers[mode] && this.preloadPromises[mode]) {
+                    await this.preloadPromises[mode];
+                }
+                if (this.rawArrayBuffers[mode] && !this.audioBuffers[mode]) {
+                    await this.decodeModeBuffer(mode);
+                }
+                return this.audioBuffers[mode];
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+
+                    this.compressor = this.ctx.createDynamicsCompressor();
+                    this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+                    this.compressor.knee.setValueAtTime(16, this.ctx.currentTime);
+                    this.compressor.ratio.setValueAtTime(2.0, this.ctx.currentTime);
+                    this.compressor.attack.setValueAtTime(0.01, this.ctx.currentTime);
+                    this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
+                    this.compressor.connect(this.masterGain);
+                    this.masterGain.connect(this.ctx.destination);
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                if (this.rawArrayBuffers.butter && !this.audioBuffers.butter) {
+                    this.decodeModeBuffer('butter');
+                }
+                if (this.rawArrayBuffers.cheese && !this.audioBuffers.cheese) {
+                    this.decodeModeBuffer('cheese');
+                }
+            }
+
+            getOutput() {
+                return this.compressor || this.ctx.destination;
+            }
+
+            // 누름·드래그 물리량(음량, 속도, 필터 개방도)에 맞춰 실제 음원 구간을 실시간 변조 재생
+            async playSampleSegment(mode, targetGain = 0.9, holdSec = 0.42, rate = 1.0, cutoffHz = 3600, jumpNewPos = false) {
+                if (!this.enabled) return;
+                const buffer = await this.ensureBufferReady(mode);
+                if (!buffer || !this.enabled) return;
+
+                const now = this.ctx.currentTime;
+                const range = this.activeRanges[mode];
+                const span = Math.max(0.4, range.end - range.start);
+
+                // 이미 같은 모드가 활성화된 상태면 끊김 없이 음량·피치·필터만 손 움직임에 맞춰 연속 조절
+                if (this.currentSource && this.currentGain && this.currentFilter && this.activeMode === mode) {
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(targetGain, now, 0.025);
+                    this.currentGain.gain.setTargetAtTime(0, now + holdSec, 0.06);
+
+                    this.currentSource.playbackRate.setTargetAtTime(rate, now, 0.04);
+                    this.currentFilter.frequency.setTargetAtTime(cutoffHz, now, 0.04);
+                    return;
+                }
+
+                this.disposeTactileVoiceImmediate();
+
+                const src = this.ctx.createBufferSource();
+                src.buffer = buffer;
+                src.loop = true;
+                src.loopStart = range.start;
+                src.loopEnd = range.end;
+                src.playbackRate.setValueAtTime(rate, now);
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(Math.max(700, cutoffHz * 0.55), now);
+                filter.frequency.setTargetAtTime(cutoffHz, now, 0.04);
+                filter.Q.setValueAtTime(0.7, now);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.setTargetAtTime(targetGain, now, 0.02);
+                gain.gain.setTargetAtTime(0, now + holdSec, 0.06);
+
+                src.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.getOutput());
+
+                // 새로운 터치마다 유효 구간 내 다른 지점으로 이동해 매번 신선한 질감 재생
+                const stepJump = jumpNewPos ? (0.35 + Math.random() * Math.max(0.2, span * 0.45)) : 0.15;
+                const startOffset = range.start + ((this.playheadOffset[mode] - range.start + stepJump) % span);
+                this.playheadOffset[mode] = startOffset + 0.35;
+
+                src.start(now, startOffset);
+                this.currentSource = src;
+                this.currentFilter = filter;
+                this.currentGain = gain;
+                this.activeMode = mode;
+
+                src.onended = () => {
+                    if (this.currentSource === src) {
+                        this.currentSource = null;
+                        this.currentFilter = null;
+                        this.currentGain = null;
+                        this.activeMode = null;
+                    }
+                };
+            }
+
+            disposeTactileVoiceImmediate() {
+                this.hasStretched = false;
+                if (this.dragIdleTimer) {
+                    clearTimeout(this.dragIdleTimer);
+                    this.dragIdleTimer = null;
+                }
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                if (this.currentGain) {
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(0, now, 0.02);
+                }
+                if (this.currentSource) {
+                    const oldSrc = this.currentSource;
+                    setTimeout(() => {
+                        try { oldSrc.stop(); } catch (e) {}
+                    }, 80);
+                    this.currentSource = null;
+                    this.currentFilter = null;
+                    this.currentGain = null;
+                    this.activeMode = null;
+                }
+            }
+
+            // 말랑이를 손가락으로 꾹 누를 때 초기 압착음만 짧게 반응 후, 가만히 대고 있으면 정지
+            startTactilePress(mode = 'cheese') {
+                if (!this.enabled) return;
+                this.hasStretched = false;
+                const baseCutoff = mode === 'butter' ? 4200 : 3200;
+                this.playSampleSegment(mode, 0.88, 0.38, 0.96, baseCutoff, true);
+            }
+
+            // 손가락으로 주무르는(드래그) 속도와 압력에 맞춰 실시간 음량·피치·필터 반응 (멈추면 즉시 조용해짐)
+            updateStretchDrag(speed, mode = 'cheese') {
+                if (!this.enabled || speed < 0.008) return;
+                this.hasStretched = true;
+
+                const norm = Math.min(speed, 1.2);
+                const targetGain = Math.min(0.28 + norm * 0.72, 1.0);
+                const rate = 0.88 + norm * 0.24;
+                const cutoffHz = (mode === 'butter' ? 1400 : 1100) + norm * 3200;
+
+                this.playSampleSegment(mode, targetGain, 0.14, rate, cutoffHz, false);
+
+                if (this.dragIdleTimer) clearTimeout(this.dragIdleTimer);
+                this.dragIdleTimer = setTimeout(() => {
+                    if (this.ctx && this.currentGain) {
+                        const t = this.ctx.currentTime;
+                        this.currentGain.gain.cancelScheduledValues(t);
+                        this.currentGain.gain.setTargetAtTime(0, t, 0.035);
+                    }
+                }, 130);
+            }
+
+            // 손을 뗄 때 주무른 상태였다면 3D 탄성 복원과 함께 짧은 마무리 탄성음 후 정지
+            stopStretchDrag(mode = 'cheese') {
+                if (this.dragIdleTimer) {
+                    clearTimeout(this.dragIdleTimer);
+                    this.dragIdleTimer = null;
+                }
+                const wasStretched = this.hasStretched;
+                this.hasStretched = false;
+                if (!this.ctx || !this.currentGain) return;
+
+                const now = this.ctx.currentTime;
+                if (wasStretched && this.currentSource) {
+                    this.currentSource.playbackRate.setTargetAtTime(1.08, now, 0.02);
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(0.32, now, 0.015);
+                    this.currentGain.gain.setTargetAtTime(0, now + 0.12, 0.04);
+                } else {
+                    this.currentGain.gain.cancelScheduledValues(now);
+                    this.currentGain.gain.setTargetAtTime(0, now, 0.04);
                 }
             }
 
