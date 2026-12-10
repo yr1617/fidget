@@ -92,60 +92,60 @@
     <canvas id="webgl-canvas"></canvas>
 
     <!-- 좌측 상단 로고타입 -->
-    <a href="#" onclick="resetViewAngle(event)" class="fixed top-6 left-6 z-30 text-xl md:text-2xl font-black tracking-tighter text-[#1C1C20] leading-none hover:opacity-70 active:scale-95 transition-all">
+    <a href="#" onclick="resetViewAngle(event)" class="fixed top-4 left-4 md:top-6 md:left-6 z-30 h-10 md:h-auto flex items-center text-xl md:text-2xl font-black tracking-tighter text-[#1C1C20] leading-none hover:opacity-70 active:scale-95 transition-all">
         FIDDLE
     </a>
 
-    <!-- 좌측 사이드 카테고리 버튼 -->
-    <div class="fixed left-4 md:left-6 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5 pointer-events-auto">
-        <button id="side-group-tactile" onclick="switchCategoryGroup('tactile')" class="a2z-btn active px-4 py-2.5 text-xs md:text-sm shadow-sm text-left">
+    <!-- 카테고리 그룹 전환 바 (데스크톱: 좌측 사이드바 / 모바일: 하단 바) -->
+    <div class="fixed bottom-5 left-1/2 -translate-x-1/2 md:bottom-auto md:left-6 md:top-1/2 md:-translate-x-0 md:-translate-y-1/2 z-20 flex flex-row md:flex-col items-center md:items-stretch gap-2 md:gap-2.5 w-max max-w-[calc(100vw-2rem)] pointer-events-auto">
+        <button id="side-group-tactile" onclick="switchCategoryGroup('tactile')" class="a2z-btn active px-4 py-2.5 text-xs md:text-sm shadow-sm text-center md:text-left whitespace-nowrap">
             키캡 · 클리커
         </button>
-        <button id="side-group-squish" onclick="switchCategoryGroup('squish')" class="a2z-btn px-4 py-2.5 text-xs md:text-sm shadow-sm text-left">
+        <button id="side-group-squish" onclick="switchCategoryGroup('squish')" class="a2z-btn px-4 py-2.5 text-xs md:text-sm shadow-sm text-center md:text-left whitespace-nowrap">
             말랑이 · 왁뿌볼
         </button>
     </div>
 
     <!-- 상단 제어 바 -->
-    <div class="absolute top-6 left-0 right-0 z-20 flex flex-col items-center gap-3.5 px-4 pointer-events-none">
+    <div class="absolute top-16 md:top-6 left-0 right-0 z-20 flex flex-col items-center gap-2.5 md:gap-3.5 px-4 pointer-events-none">
         <!-- 선택된 그룹의 메인 카테고리 탭 -->
         <div class="pointer-events-auto flex flex-wrap justify-center bg-[#FEFEFE] border-2 border-[#1C1C20] rounded-full p-1 gap-1 shadow-sm">
-            <button id="tab-keycap" onclick="switchMainTab('keycap')" class="a2z-btn active px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-keycap" onclick="switchMainTab('keycap')" class="a2z-btn active px-5 md:px-6 py-2 text-xs md:text-sm border-transparent whitespace-nowrap">
                 키캡
             </button>
-            <button id="tab-clicker" onclick="switchMainTab('clicker')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-clicker" onclick="switchMainTab('clicker')" class="a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent whitespace-nowrap">
                 클리커
             </button>
-            <button id="tab-mallang" onclick="switchMainTab('mallang')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-mallang" onclick="switchMainTab('mallang')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent whitespace-nowrap">
                 말랑이
             </button>
-            <button id="tab-wax" onclick="switchMainTab('wax')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent">
+            <button id="tab-wax" onclick="switchMainTab('wax')" class="hidden a2z-btn px-5 md:px-6 py-2 text-xs md:text-sm border-transparent whitespace-nowrap">
                 왁뿌볼
             </button>
         </div>
 
         <!-- 서브 탭 1: 클리커 선택 -->
-        <div id="clicker-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-2">
-            <button onclick="selectClicker('clover')" id="btn-clover" class="a2z-btn active px-4 py-1.5 text-xs md:text-sm">
+        <div id="clicker-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-1.5 md:gap-2">
+            <button onclick="selectClicker('clover')" id="btn-clover" class="a2z-btn active px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 네잎클로버
             </button>
-            <button onclick="selectClicker('omurice')" id="btn-omurice" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+            <button onclick="selectClicker('omurice')" id="btn-omurice" class="a2z-btn px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 오므라이스
             </button>
-            <button onclick="selectClicker('dumpling')" id="btn-dumpling" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+            <button onclick="selectClicker('dumpling')" id="btn-dumpling" class="a2z-btn px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 왕만두
             </button>
         </div>
 
         <!-- 서브 탭 2: 말랑이 선택 -->
-        <div id="mallang-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-2">
-            <button onclick="selectMallang('butter')" id="btn-butter" class="a2z-btn active px-4 py-1.5 text-xs md:text-sm">
+        <div id="mallang-selector" class="hidden pointer-events-auto flex flex-wrap justify-center gap-1.5 md:gap-2">
+            <button onclick="selectMallang('butter')" id="btn-butter" class="a2z-btn active px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 버터바 크런치
             </button>
-            <button onclick="selectMallang('watermelon')" id="btn-watermelon" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+            <button onclick="selectMallang('watermelon')" id="btn-watermelon" class="a2z-btn px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 수박 샤베트
             </button>
-            <button onclick="selectMallang('cheese')" id="btn-cheese" class="a2z-btn px-4 py-1.5 text-xs md:text-sm">
+            <button onclick="selectMallang('cheese')" id="btn-cheese" class="a2z-btn px-3.5 md:px-4 py-1.5 text-xs md:text-sm whitespace-nowrap">
                 치즈 말랑이
             </button>
         </div>
@@ -158,14 +158,14 @@
         </div>
     </div>
 
-    <!-- 하단 우측 기능 버튼 -->
-    <div class="fixed bottom-6 right-6 z-20 flex items-center gap-2.5">
-        <button id="btn-reset" onclick="rewrapWax()" class="hidden a2z-btn px-4 h-12 flex items-center justify-center gap-2 text-xs md:text-sm shadow-sm" title="왁스 다시 입히기">
+    <!-- 기능 버튼 (데스크톱: 하단 우측 / 모바일: 상단 우측) -->
+    <div class="fixed top-4 right-4 md:top-auto md:bottom-6 md:right-6 z-30 md:z-20 flex items-center gap-2 md:gap-2.5">
+        <button id="btn-reset" onclick="rewrapWax()" class="hidden a2z-btn px-3 md:px-4 h-10 md:h-12 flex items-center justify-center gap-1.5 md:gap-2 text-xs md:text-sm shadow-sm whitespace-nowrap" title="왁스 다시 입히기">
             <i class="fa-solid fa-rotate-right"></i>
             <span>다시 입히기</span>
         </button>
-        <button onclick="toggleSound()" class="a2z-btn w-12 h-12 flex items-center justify-center shadow-sm" title="사운드 켜기/끄기">
-            <i id="sound-icon" class="fa-solid fa-volume-high text-lg"></i>
+        <button onclick="toggleSound()" class="a2z-btn w-10 h-10 md:w-12 md:h-12 flex items-center justify-center shadow-sm" title="사운드 켜기/끄기">
+            <i id="sound-icon" class="fa-solid fa-volume-high text-base md:text-lg"></i>
         </button>
     </div>
 
@@ -922,18 +922,28 @@
             currentMeshGroup = new THREE.Group();
             scene.add(currentMeshGroup);
 
+            setCameraForMode('keycap');
             buildKeycapTesterModel();
             setupEventListeners();
             animate();
         }
 
+        function getResponsiveCameraScale() {
+            const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+            if (aspect < 0.9) {
+                return Math.min(1.52, 0.9 / Math.max(aspect, 0.42));
+            }
+            return 1.0;
+        }
+
         function setCameraForMode(mode) {
+            const scale = getResponsiveCameraScale();
             if (mode === 'keycap' || mode === 'clicker') {
                 camera.fov = 36;
-                camera.position.set(2.4, 3.2, 4.2);
+                camera.position.set(2.4 * scale, 3.2 * scale, 4.2 * scale);
             } else {
                 camera.fov = 38;
-                camera.position.set(0, 3.2, 4.8);
+                camera.position.set(0, 3.2 * scale, 4.8 * scale);
             }
             camera.lookAt(0, -0.1, 0);
             camera.updateProjectionMatrix();
@@ -2172,7 +2182,7 @@
 
         function onWindowResize() {
             camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
+            setCameraForMode(activeMainTab);
             renderer.setSize(window.innerWidth, window.innerHeight);
         }
 
@@ -2308,9 +2318,9 @@
             soundEngine.enabled = !soundEngine.enabled;
             const soundIcon = document.getElementById('sound-icon');
             if (soundEngine.enabled) {
-                soundIcon.className = 'fa-solid fa-volume-high text-lg';
+                soundIcon.className = 'fa-solid fa-volume-high text-base md:text-lg';
             } else {
-                soundIcon.className = 'fa-solid fa-volume-xmark text-lg text-red-500';
+                soundIcon.className = 'fa-solid fa-volume-xmark text-base md:text-lg text-red-500';
                 soundEngine.stopSorbetDrag();
                 soundEngine.disposeTactileVoiceImmediate();
             }
