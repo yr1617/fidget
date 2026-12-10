@@ -1779,7 +1779,6 @@
             mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
             mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
         }
-
         // 부피 보존형 소프트바디 목표 위치 계산 (고체 탄성 덩어리 변형)
         let needsSoftBodyUpdate = false;
         let pendingMoveSpeed = 0;
@@ -1787,14 +1786,13 @@
         function computeSoftBodyTargets(pressDepth, pullVec) {
             if (!activeGeometry || !originalPositions || !targetPositions) return;
 
-            const isSphere = (activeMainTab === 'mallang' && currentMallangType === 'watermelon');
-            const isWaxCore = (activeMainTab === 'wax');
             const isButter = (activeMainTab === 'mallang' && currentMallangType === 'butter');
 
-            // 객체별 유효 반경 및 고체 탄성 한계 설정
-            const effectiveRadius = isButter ? 1.25 : (isWaxCore ? 1.01 : 0.95);
-            const maxStretch = isButter ? 1.55 : 1.35;
-            const maxSquish = 0.28;
+            // 반대편 본체는 제자리에 고정하고 잡은 영역만 도톰하게 변형되도록 유효 반경 설정
+            const influenceRadius = isButter ? 1.48 : 1.36;
+            const invRadius = 1 / influenceRadius;
+            const maxStretch = isButter ? 1.22 : 1.06;
+            const maxSquish = 0.24;
 
             const clampedPress = pressDepth > 0
                 ? maxSquish * Math.tanh(pressDepth / maxSquish)
@@ -1802,7 +1800,7 @@
 
             const rawPullMag = pullVec.length();
             const stretchMag = rawPullMag > 1e-5
-                ? maxStretch * Math.tanh((rawPullMag * 1.15) / maxStretch)
+                ? maxStretch * Math.tanh((rawPullMag * 1.05) / maxStretch)
                 : 0;
 
             const dirX = rawPullMag > 1e-5 ? pullVec.x / rawPullMag : 0;
@@ -1813,41 +1811,18 @@
             const ny = grabbedNormal.y;
             const nz = grabbedNormal.z;
 
-            // 누를 때 전체가 부드럽게 눌리는 쿠션감
-            const squishScale = clampedPress * 0.18;
-            targetGroupScale.set(
-                1 + squishScale * 0.4,
-                1 - squishScale * 0.5,
-                1 + squishScale * 0.4
-            );
+            // 전체 메시 스케일은 1로 유지해 반대편 본체가 흔들리거나 줄어들지 않도록 고정
+            targetGroupScale.set(1, 1, 1);
 
             const gx = grabbedLocalPoint.x;
             const gy = grabbedLocalPoint.y;
             const gz = grabbedLocalPoint.z;
 
-            // 잡은 지점 기준 구조적 축 설정 (반대편은 고정하고 잡은 쪽 절반이 함께 움직이도록 유도)
-            const gLen = Math.sqrt(gx * gx + gy * gy + gz * gz);
-            const axX = gLen > 0.01 ? gx / gLen : nx;
-            const axY = gLen > 0.01 ? gy / gLen : ny;
-            const axZ = gLen > 0.01 ? gz / gLen : nz;
-
-            const anchorOffset = 0.65 * effectiveRadius;
-            const axialSpan = Math.max(0.2, gLen + anchorOffset);
-            const invAxialSpan = 1 / axialSpan;
-
-            // 뾰족한 액체 방울 형태를 막기 위해 객체 반경에 비례하는 넓은 돔(Dome) 반경 사용
-            const domeSigma = effectiveRadius * 0.95;
-            const invTwoDomeSq = 1 / (2 * domeSigma * domeSigma);
-
-            // 부피 보존 수축 기준 중심 (반대편 고정부 쪽으로 살짝 이동)
-            const cx = -0.32 * effectiveRadius * axX;
-            const cy = -0.32 * effectiveRadius * axY;
-            const cz = -0.32 * effectiveRadius * axZ;
-
             const hasStretch = stretchMag > 1e-4;
             const hasPress = clampedPress > 1e-4;
-            const poissonRatio = Math.min((stretchMag / (effectiveRadius * 1.45)) * 0.34, 0.32);
-            const pressBulgeRatio = clampedPress * 0.24;
+            const poissonRatio = Math.min((stretchMag / influenceRadius) * 0.28, 0.26);
+            const pressBulgeRatio = clampedPress * 0.28;
+            const halfPi = Math.PI * 0.5;
 
             const count = originalPositions.length / 3;
 
@@ -1857,58 +1832,57 @@
                 const oy = originalPositions[idx + 1];
                 const oz = originalPositions[idx + 2];
 
-                // 1) 잡은 축 방향의 구조적 S-커브 가중치 (반대편 25%는 고정, 앞쪽 75%는 응집력 있게 연동)
-                const proj = ox * axX + oy * axY + oz * axZ;
-                const tRaw = (proj + anchorOffset) * invAxialSpan;
-                const tAxial = tRaw < 0 ? 0 : (tRaw > 1 ? 1 : tRaw);
-                const wAxial = tAxial * tAxial * (2 - tAxial);
-
-                // 2) 잡은 지점 중심의 넓은 돔 가중치
                 const rx = ox - gx;
                 const ry = oy - gy;
                 const rz = oz - gz;
-                const distSq = rx * rx + ry * ry + rz * rz;
-                const wDome = Math.exp(-distSq * invTwoDomeSq);
+                const dist = Math.sqrt(rx * rx + ry * ry + rz * rz);
 
-                // 반대편 고정 감쇠와 결합해 뾰족함 없이 덩어리째 부드럽게 늘어남
-                const anchorFade = Math.min(1, Math.max(0, (proj + 0.85 * effectiveRadius) / (1.35 * effectiveRadius)));
-                const stretchWeight = (0.46 * wAxial + 0.54 * wDome) * anchorFade;
+                // 유효 반경 바깥(반대편 본체)은 100% 고정
+                if (dist >= influenceRadius) {
+                    targetPositions[idx] = ox;
+                    targetPositions[idx + 1] = oy;
+                    targetPositions[idx + 2] = oz;
+                    continue;
+                }
 
-                let tx = ox + dirX * (stretchMag * stretchWeight);
-                let ty = oy + dirY * (stretchMag * stretchWeight);
-                let tz = oz + dirZ * (stretchMag * stretchWeight);
+                // 둥근 플래토(Flat-topped Cosine Bell) 커널:
+                // 중심부는 완만하게 함께 움직여 꼬집힘을 없애고, 가장자리는 매끄럽게 본체로 이어짐
+                const u = dist * invRadius;
+                const c = Math.cos(halfPi * Math.pow(u, 1.38));
+                const weight = c * c;
 
-                // 3) 고체 탄성 포아송 수축 (늘어나는 몸체 중간부가 매끄럽게 좁아짐)
-                if (hasStretch && tAxial > 0.01) {
-                    const middleProfile = Math.sin(Math.PI * tAxial);
-                    const contract = poissonRatio * middleProfile;
+                let tx = ox + dirX * (stretchMag * weight);
+                let ty = oy + dirY * (stretchMag * weight);
+                let tz = oz + dirZ * (stretchMag * weight);
 
-                    const relX = tx - cx;
-                    const relY = ty - cy;
-                    const relZ = tz - cz;
-                    const par = relX * dirX + relY * dirY + relZ * dirZ;
-                    const perpX = relX - dirX * par;
-                    const perpY = relY - dirY * par;
-                    const perpZ = relZ - dirZ * par;
+                // 늘어나는 중간 허리 부분만 부피 보존 원리로 완만하게 수축
+                if (hasStretch && u > 0.02) {
+                    const waistProfile = Math.sin(Math.PI * u);
+                    const contract = poissonRatio * waistProfile;
+
+                    const par = rx * dirX + ry * dirY + rz * dirZ;
+                    const perpX = rx - dirX * par;
+                    const perpY = ry - dirY * par;
+                    const perpZ = rz - dirZ * par;
 
                     tx -= perpX * contract;
                     ty -= perpY * contract;
                     tz -= perpZ * contract;
                 }
 
-                // 4) 꾹 누를 때의 넓은 쿠션 함몰 및 측면 부풀어 오름
+                // 손끝으로 누를 때 둥글게 파이고 바로 인접한 테두리가 도톰하게 부풀어 오름
                 if (hasPress) {
-                    const pressWeight = (0.35 * wAxial + 0.65 * wDome) * anchorFade;
-                    tx -= nx * (clampedPress * pressWeight);
-                    ty -= ny * (clampedPress * pressWeight);
-                    tz -= nz * (clampedPress * pressWeight);
+                    tx -= nx * (clampedPress * weight);
+                    ty -= ny * (clampedPress * weight);
+                    tz -= nz * (clampedPress * weight);
 
-                    if (tAxial > 0.01) {
-                        const bulge = pressBulgeRatio * Math.sin(Math.PI * tAxial);
-                        const parN = ox * nx + oy * ny + oz * nz;
-                        const latX = ox - nx * parN;
-                        const latY = oy - ny * parN;
-                        const latZ = oz - nz * parN;
+                    if (u > 0.05) {
+                        const rimProfile = Math.sin(Math.PI * u);
+                        const bulge = pressBulgeRatio * rimProfile;
+                        const parN = rx * nx + ry * ny + rz * nz;
+                        const latX = rx - nx * parN;
+                        const latY = ry - ny * parN;
+                        const latZ = rz - nz * parN;
 
                         tx += latX * bulge;
                         ty += latY * bulge;
@@ -1934,7 +1908,7 @@
 
             // 터치/클릭 시 손끝으로 꾹 누른 듯한 부드러운 초기 압착 목표 설정
             needsSoftBodyUpdate = false;
-            computeSoftBodyTargets(0.16, new THREE.Vector3());
+            computeSoftBodyTargets(0.18, new THREE.Vector3());
 
             if (activeMainTab === 'wax' && isWaxShattered) {
                 soundEngine.startTactilePress('cheese');
@@ -2083,12 +2057,12 @@
             const pullVec = targetLocal.sub(grabbedLocalPoint);
             const dragDist = pullVec.length();
 
-            // 드래그 시작과 동시에 초기 눌림은 부드럽게 풀리고, 끄는 방향에 표면 봉긋함을 더해 쭉쭉 늘어남
-            const pressBlend = Math.max(0, 1 - dragDist / 0.22);
-            const pressDepth = 0.16 * pressBlend;
+            // 드래그 시작과 동시에 초기 눌림은 풀리고, 끄는 방향으로 둥글게 늘어남
+            const pressBlend = Math.max(0, 1 - dragDist / 0.2);
+            const pressDepth = 0.18 * pressBlend;
 
             if (dragDist > 0.005) {
-                pullVec.addScaledVector(grabbedNormal, Math.min(dragDist * 0.24, 0.28));
+                pullVec.addScaledVector(grabbedNormal, Math.min(dragDist * 0.18, 0.22));
             }
 
             computeSoftBodyTargets(pressDepth, pullVec);
@@ -2115,13 +2089,13 @@
         function updateVertexPhysics() {
             if (!activeGeometry || !targetPositions) return;
 
-            currentMeshGroup.scale.lerp(targetGroupScale, isDragging ? 0.25 : 0.18);
+            currentMeshGroup.scale.lerp(targetGroupScale, 0.22);
 
             const posAttr = activeGeometry.attributes.position;
             const count = posAttr.count;
             // 고밀도 실리콘 말랑이 탄성: 손을 떼면 끈적이지 않고 탱글하게 복원되어 1회 미세 반동 후 안착
-            const springK = isDragging ? 0.34 : 0.16;
-            const damping = isDragging ? 0.56 : 0.68;
+            const springK = isDragging ? 0.34 : 0.20;
+            const damping = isDragging ? 0.58 : 0.66;
             let needsUpdate = false;
 
             for (let i = 0; i < count; i++) {
